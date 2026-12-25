@@ -6,6 +6,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 
 ## [Unreleased]
 
+## [0.1.0-alpha.1] - 2026-12-26
+
 ### Added
 
 - `machine-gate`, a local scheduler that starts a command only when the machine has room for its class: `--light`
