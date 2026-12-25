@@ -14,8 +14,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   taken by arrival, ageing and grants still first; `heartbeat_file` and `heartbeat_max_age`, given together, whose
   file's age alone says whether the floors' writer lives, a stale or missing heartbeat holding every start under
   `stale_floor = closed` (the default; `ignore` reads the floors' files as usual), logged once as `stale`; and
-  `hold_heavy_file`, absolute path prefixes outside which a heavy run waits out of the queue (wait kind `held`), a
-  missing or malformed list holding every heavy run.
+  `hold_heavy_file`, absolute path prefixes outside which a heavy run waits out of the queue (wait kind `held`),
+  logged once per turn as `held` and `rejoined`, its arrival kept, a missing or malformed list holding every heavy run.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

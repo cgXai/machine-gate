@@ -212,6 +212,11 @@ describe("the hold list of heavy runs", () => {
     expect(await runs(fake, ["--heavy", "x"])).toBe(0);
     const why = `${dir} is under no prefix of ${file}`;
     expect([fake.err, waits(fake), seen, fake.commands.length]).toStrictEqual([[`kiln-gate: waiting, heavy (${why}, ${rest(30)})`], [["held", why]], [0, 0], 1]);
+    const id = records(fake, "started")[0]?.["id"];
+    expect([...records(fake, "held"), ...records(fake, "rejoined")].map((record) => [record["event"], record["id"], record["why"]])).toStrictEqual([
+      ["held", id, why],
+      ["rejoined", id, undefined],
+    ]);
   });
 
   it("takes a heavy run out of the queue when the list stops naming its directory, and back in when it names it again", async () => {
@@ -232,6 +237,31 @@ describe("the hold list of heavy runs", () => {
     );
     expect(await runs(fake, ["--heavy", "x"])).toBe(0);
     expect([seen, waits(fake).map(([kind]) => kind), fake.commands.length]).toStrictEqual([[1, 0], ["memory", "held"], 1]);
+    expect([records(fake, "held").length, records(fake, "rejoined").length]).toStrictEqual([1, 1]);
+  });
+
+  it("keeps a held heavy run's arrival: held past the ageing, it goes first once listed, ahead of a later run charged higher", async () => {
+    const { fake, file, dir } = holding("/elsewhere\n");
+    const priorities = join(dir, "priorities.json");
+    writeFileSync(priorities, '{"/w/high": 80}');
+    writeFileSync(join(dir, "policy.settings"), ["prefix = KILN_", "name = kiln-gate", `hold_heavy_file = ${file}`, `priorities_file = ${priorities}`, ""].join("\n"));
+    fake.env["KILN_POLL"] = "3600";
+    fake.env["KILN_SESSION"] = "/w/low";
+    fake.started.set(700, "start 700");
+    /** An hour a poll: the later run comes at two hours, and the list names the run's directory at four, past the ageing. */
+    fake.steps.push(
+      () => undefined,
+      () => {
+        queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 2 * 3_600_000 }));
+      },
+      () => undefined,
+      () => {
+        writeFileSync(file, `${dir}\n`);
+      },
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([fake.sleeps, waits(fake).map(([kind]) => kind), records(fake, "started").map((record) => record["session"])]).toStrictEqual([[3_600_000, 3_600_000, 3_600_000, 3_600_000], ["held"], ["/w/low"]]);
+    expect([records(fake, "held").length, records(fake, "rejoined").length]).toStrictEqual([1, 1]);
   });
 
   it("lets a light run and a measure outside every prefix go on", async () => {

@@ -1024,6 +1024,8 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   let saidHold: string | undefined;
   /** Whether the heartbeat was stale at the last poll, so that its staleness is logged once each time it turns stale. */
   let wasStale = false;
+  /** Whether the hold list held this run out of the queue at the last poll, so that each turn is logged once. */
+  let wasHeldOut = false;
   const roomEntry = join(at.room, String(io.pid));
   /**
    * The disturbers a measure was admitted beside, at its last check, by pid and name: the start the guard compares
@@ -1462,6 +1464,12 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       if (heldOut !== undefined) {
         wait = { kind: "held", why: heldOut };
       }
+      // Each turn out of the queue and back is logged once, so that the log shows a run waiting alone; its arrival is
+      // kept, so that a run held past the ageing goes first once the list admits it.
+      if ((heldOut !== undefined) !== wasHeldOut) {
+        log(heldOut === undefined ? { event: "rejoined", id: ticket.id } : { event: "held", id: ticket.id, why: heldOut });
+      }
+      wasHeldOut = heldOut !== undefined;
       let position: number | undefined;
       try {
         if (heldOut === undefined) {

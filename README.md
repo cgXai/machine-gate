@@ -269,8 +269,10 @@ that turns bad while runs wait is said once, on stderr, with its own file and li
   floors' files as usual.
 - `hold_heavy_file`: one absolute path per line (blank and `#` lines left out). A heavy run whose working directory
   is under none of them waits, out of the queue so that it holds no other heavy run back, as a `held` wait said once;
-  light runs and measures go on. It keeps its arrival, so one held for more than 3 hours goes first once admitted. A missing or malformed list holds every heavy run, said once, so that a broken list
-  never admits all.
+  light runs and measures go on. Each turn out of the queue is logged once as a `held` event with its reason, and each
+  turn back as `rejoined`, so that the log shows a run waiting alone. It keeps its arrival, and so ages while held: the
+  list decides whether a run may go, not its turn, and one held for more than 3 hours goes first once admitted. A
+  missing or malformed list holds every heavy run, said once, so that a broken list never admits all.
 
 A `~/` path that cannot be read for want of a home is refused for `heartbeat_file` and `hold_heavy_file`, as for the
 lock, since leaving either unset would loosen what it guards.
