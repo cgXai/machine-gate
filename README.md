@@ -257,9 +257,13 @@ that turns bad while runs wait is said once, on stderr, with its own file and li
   run is charged to the longest key its session (its checkout, or its `<prefix>SESSION`) starts with, at its end, at a `-`
   or a `/`, or anywhere when the key itself ends in one of them, so that `/work/alpha2` is never charged to `/work/alpha`. Heavy runs then go by priority, then
   arrival; light runs still by arrival alone. A missing, unreadable or malformed table is said once and ranks every
-  run alike: a bad table only drops the order, it never stops a run.
+  run alike: a bad table only drops the order, it never stops a run. A table with a negative or fractional priority is
+  malformed, so one carried over from another tool is checked against this range first.
 - `urgent_floor`: a light run charged at this priority or above ranks by its priority ahead of the light runs taken
-  by arrival. A run waiting more than 3 hours, and a granted turn, still go first.
+  by arrival. A run waiting more than 3 hours, and a granted turn, still go first. Each of these keys does nothing
+  until it is set: without `urgent_floor` no light run is urgent, and without `priorities_file` the priorities come
+  from an embedder's hook or are all equal, so a policy that relies on them sets every key it needs, and a test of
+  its settings file holds them set.
 - `heartbeat_file` with `heartbeat_max_age` (both or neither): a file the floors' writer touches at every tick. Its
   last change alone says whether the writer lives: the floors' files (`memory_floor_file` and its siblings) keep their
   own meaning and may be rewritten only when their value changes, so their age says nothing. A heartbeat older than
@@ -267,7 +271,10 @@ that turns bad while runs wait is said once, on stderr, with its own file and li
   file touched in the future, which would otherwise keep a dead writer fresh) is stale. Under `stale_floor = closed`, the default, a stale heartbeat
   reads the memory floor as 100% and holds every start, logged once as a `stale` event with its age; it fails closed
   because a writer that stopped can no longer raise a floor when the machine fills. `stale_floor = ignore` reads the
-  floors' files as usual.
+  floors' files as usual. A writer paused on purpose for longer than `heartbeat_max_age` turns its heartbeat stale
+  too, by design: every start is held, and a `stale` event logged, until it beats again. Nothing in machine-gate
+  raises an alarm on a `stale` event; whoever runs the writer watches the log for it, since a stopped writer cannot
+  raise its own.
 - `hold_heavy_file`: one absolute path per line (blank and `#` lines left out). A heavy run whose working directory
   is under none of them waits, out of the queue so that it holds no other heavy run back, as a `held` wait said once;
   light runs and measures go on. Each turn out of the queue is logged once as a `held` event with its reason, and each
