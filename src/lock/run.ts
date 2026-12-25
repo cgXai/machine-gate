@@ -469,8 +469,10 @@ export const realGitFiles: GitFiles = {
  * line ends dropped, names a directory that passes them, a relative one from the `.git` file's directory. Any other
  * `.git` is none, and `checkoutOf` walks on upward past it: a directory that fails them (a half clone without `HEAD`,
  * which git calls no repository), a file of other text or whose `gitdir: `
- * names no repository, a dangling link, a pipe (never read). One difference from git, held by the test that runs git on
- * every shape ("agrees with git"): on a `.git` file it cannot use, git stops with an error, where this walks on upward.
+ * names no repository, a dangling link, a pipe (never read). Two differences from git, held by the test that runs git on
+ * every shape ("agrees with git"): on a `.git` file it cannot use, git stops with an error, where this walks on upward;
+ * and on a `.git` that is a pipe, git 2.39.2 passes over it as this does, while git 2.56.1 stops with an error (observed
+ * on the CI's macOS runner on 2026-12-25, its cause hypothesised, a change of git's discovery in 2026, not confirmed).
  * A `.git` that exists but cannot be read, or one of whose parts cannot be read, is taken for the root, so that the
  * walk stops at the nearest `.git` there is, readable or not (git stops on a `.git` file it cannot open but passes over a `.git`
  * directory it cannot read, so a run there is charged to the checkout it may be, never to one around it). Not modelled: a `HEAD` that is a link (git reads the link's text, this follows it),

@@ -2309,7 +2309,7 @@ describe("run, the checkout it is charged to", () => {
     expect(open()).toBe(before);
   });
 
-  it("agrees with git on every shape of .git, but for the one difference its doc states: a .git file git cannot use, where git stops and this walks on", () => {
+  it("agrees with git on every shape of .git, but for the differences its doc states: a .git file git cannot use, where git stops and this walks on, and a pipe, where git by its version stops or passes over and this walks on", () => {
     const top = realDir("lock-run-shapes-");
     const outer = join(top, "outer");
     const shapes = gitShapes(top, outer);
@@ -2320,7 +2320,14 @@ describe("run, the checkout it is charged to", () => {
     // Where git finds no root, the walk ends at the run's own directory, none found.
     const agreed = verdicts.map(([at, found]) => [at, found ?? join(String(at), "sub")]);
     const differ = new Set(shapes.unusable.map((at) => join(outer, at)));
-    expect(ours.filter(([at]) => !differ.has(String(at)))).toStrictEqual(agreed.filter(([at]) => !differ.has(String(at))));
+    // A `.git` that is a pipe, inside the outer checkout: this walks on to it, and git does one of two things, by its
+    // version: git 2.39.2 passes over the pipe to the outer checkout, and git 2.56.1 on the CI's macOS runner stops
+    // with an error (observed on the runner, 2026-12-25; its cause hypothesised, a change of git's discovery in 2026,
+    // not confirmed). So the pipe is held apart: ours exactly the walk on, and git's verdict exactly one of the two.
+    const pipe = join(outer, "pipe");
+    const kept = (at: unknown): boolean => !differ.has(String(at)) && String(at) !== pipe;
+    expect([ours.filter(([at]) => String(at) === pipe), [[pipe, outer], [pipe, undefined]].filter(([at, found]) => verdicts.some(([seen, verdict]) => seen === at && verdict === found)).length]).toStrictEqual([[[pipe, outer]], 1]);
+    expect(ours.filter(([at]) => kept(at))).toStrictEqual(agreed.filter(([at]) => kept(at)));
     // The difference, each case: git stops with an error, this walks on to the outer checkout.
     expect(ours.filter(([at]) => differ.has(String(at)))).toStrictEqual(shapes.unusable.map((at) => [join(outer, at), outer]));
     expect(verdicts.filter(([at]) => differ.has(String(at)))).toStrictEqual(shapes.unusable.map((at) => [join(outer, at), undefined]));
