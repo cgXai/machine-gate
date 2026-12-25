@@ -1,0 +1,30 @@
+#!/bin/sh
+# machine-gate's launcher: finds a Node of 22.18 or later and runs the entry, src/cli/bin.ts from a clone (Node
+# strips its types) or dist/cli/bin.js from an installed package (Node strips no types under node_modules). It fails
+# closed: without such a Node, one line on stderr and exit 2, the command not run, so that a failure of the lock never
+# reads as a failed check. Its usage, classes, settings and exit codes are the entry's (README.md).
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd -P)
+node=$(command -v node 2>/dev/null)
+if [ -z "$node" ]; then
+  echo "error: machine-gate: the lock program failed: no node on PATH; the command was not run" >&2
+  exit 2
+fi
+version=$("$node" --version 2>/dev/null)
+if ! printf '%s' "$version" | awk -F'[v.]' '{ exit !($2 > 22 || ($2 == 22 && $3 >= 18)) }'; then
+  echo "error: machine-gate: the lock program failed: node ${version:-of unknown version} is older than 22.18; the command was not run" >&2
+  exit 2
+fi
+if [ -f "$here/src/cli/bin.ts" ]; then
+  entry=$here/src/cli/bin.ts
+else
+  entry=$here/dist/cli/bin.js
+fi
+exec "$node" "$entry" "$0" "$@"

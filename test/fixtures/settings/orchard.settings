@@ -1,0 +1,27 @@
+# An invented project's settings: the generic path's second instance, every value apart from the defaults.
+prefix = ORCHARD_
+name = orchard-gate
+lock = orchard.lock
+state_dir = ~/.local/state/orchard
+poll = 0.5
+shared_poll = 0.25
+read_timeout = 3
+idle_share = 7.5
+memory_floor = 20
+load_ceiling = 9
+disk_floor = 3.5
+light_slots = 4
+disturbers_file = orchard.disturbers
+calm_process = Lantern Daemon
+
+# Night: the media player may stay open while it is idle.
+[mode night]
+tolerate = Bramble Player
+load_ceiling = 12
+
+# Harvest: room for the large jobs, and nothing left idle.
+[mode harvest]
+poll = 0.75
+memory_floor = 60
+light_slots = 1
+idle_share = 1

@@ -1,0 +1,68 @@
+# The checks of every push and pull request: types, lint, tests at 100% coverage, the build, and the packed package,
+# which must hold exactly its files (gates/pack.ts: nothing missing, nothing more), run as a user installs it (its built
+# entry, through its launcher, which fails if a file it loads is not packed), on macOS, the one system machine-gate
+# runs on today (on any other its entry refuses to start; a Linux job comes with the Linux readers); and the mutation
+# tests on macOS, which fail on any surviving mutant (Stryker's break threshold of 100).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+# One run per branch: a newer push replaces the run of an older one, but on main, where a release needs the run of the
+# very commit it tags.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        # The floor package.json's engines names, and the current LTS: every Node between is promised, these two run.
+        node: [22.18.0, 26.15.1]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Its version is package.json's packageManager: one source.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: No known advisory in any dependency, development tools included
+        run: pnpm audit
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: The packed package holds exactly its files, and runs, its built entry through its launcher
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP"/machine-gate-*.tgz -C "$RUNNER_TEMP"
+          node --input-type=module -e 'import { packCommand, processIo } from "./gates/pack.ts"; process.exitCode = packCommand(process.argv.slice(1), processIo);' "$RUNNER_TEMP/package" src
+          sh "$RUNNER_TEMP/package/machine-gate" --help > "$RUNNER_TEMP/help.txt"
+          head -1 "$RUNNER_TEMP/help.txt" | grep -qxF "usage: $RUNNER_TEMP/package/machine-gate [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]"
+  mutants:
+    runs-on: macos-latest
+    # Not yet measured in CI: set from one run of the job alone once it is.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Its version is package.json's packageManager: one source.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.18.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm mutants

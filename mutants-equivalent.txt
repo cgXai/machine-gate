@@ -1,0 +1,9 @@
+# Mutants no test anywhere can kill, each disabled by the one comment it names: <file> TAB <mutators> TAB <reason>.
+# Held by test/disables.test.ts: every disable comment is here or in proof-bypasses.txt, and nothing else.
+src/lock/disturbers.ts	StringLiteral	every group is required by the pattern, so a match always holds them and the defaults are never taken; equivalent.
+src/lock/rules.ts	StringLiteral	the pattern requires every group, so a match holds each and the defaults are never taken; equivalent.
+src/lock/run.ts	ArrowFunction	the run awaits what ifLow gives, and awaiting undefined is awaiting a settled promise; equivalent.
+src/lock/run.ts	ConditionalExpression,BlockStatement	with no file, a reader of no path reads no text, as of an absent file, and gives the fallback alike; equivalent.
+src/lock/child.ts	StringLiteral	an empty TZ also reads as UTC (POSIX tzset, on macOS and glibc alike), so emptying it changes no start time; equivalent.
+src/lock/idle-app.ts	StringLiteral	the whole part and the path are required by the pattern, so their defaults are never taken, and an absent tenth reads 0 whether its default is "0" or empty (`Number("")` is 0); equivalent.
+src/lock/idle-app.ts	StringLiteral	a split always gives its first part, so the whole's default is never taken, and an absent tenth reads 0 whether its default is "0" or empty (`Number("")` is 0); equivalent.

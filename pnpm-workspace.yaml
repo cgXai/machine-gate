@@ -1,0 +1,13 @@
+# The package's pnpm settings (a single package: no workspace members).
+# A release of any dependency is taken only once it is a day old, so that a malicious release pulled within hours by its
+# registry never reaches the lock file; no exclusion. A package needed sooner is a dated, reasoned exception here.
+minimumReleaseAge: 1440
+# No dependency runs a build script at install: none needs one, and one that appears fails the install until it is
+# reviewed and named here.
+strictDepBuilds: true
+onlyBuiltDependencies: []
+# Two fixes the mutation tool's own pins hold back, forced under it alone: qs through its HTTP client and minimatch, each
+# at a release past its advisories; held by a full mutation run giving the same result as without them.
+overrides:
+  "typed-rest-client>qs": 6.17.2
+  "@stryker-mutator/core>minimatch": 11.0.22

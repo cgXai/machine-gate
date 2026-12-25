@@ -1,0 +1,40 @@
+# Changelog
+
+Every notable change, in the form of [Keep a Changelog](https://keepachangelog.com), versions following
+[Semantic Versioning](https://semver.org). Before 0.1.0 a minor release may break: each such change is an entry that
+opens with **Breaking**, naming the option, key, variable, exit code or log field it changes.
+
+## [Unreleased]
+
+### Added
+
+- `machine-gate`, a local scheduler that starts a command only when the machine has room for its class: `--light`
+  (up to `light_slots` at once beside the heavy run), `--heavy` (one at a time) and `--measure` (alone), with `--gpu`
+  for the one GPU slot. A command that cannot be started is found at its start, after its wait (exit 126 or 127): a
+  known limit of this pre-release, a check before the wait planned for 0.1.0.
+- A queue in arrival order within each class, a run waiting past its ageing going first; waiting runs whose process
+  died removed by the next run, and a ticket naming a pid no process of the system can have left out, named on
+  stderr, never kept as alive: above 99999 on macOS, whose `ps` refuses a larger pid with an error (measured on macOS
+  26.5.2), above 4194303 on Linux, the most its kernel can give.
+- Start rules on free memory, load and free disk, each set in the settings file, by a mode, or by a file the settings
+  name. A reading that cannot be made holds every run until it can, said with its cause (a command that could not
+  start, did not answer, exited with another status and its first error line, or printed no value) on the waiting
+  line and in the log.
+- A measure guard: a measure waits while a named disturber runs, and is invalidated (exit 75) when one starts during
+  its run.
+- Reservations (`--reserve <pid> --for <duration>`) that keep new light and heavy runs out while a process lives.
+- Settings that could never hold are refused before any run, exit 2, the command not run: a lock under a directory
+  every user can write (`/tmp`), where another user could hold or forge it; a disturber named as the lock's own
+  process, which every run carries, so that a measure would wait on itself for ever; a poll under a tenth of a second
+  or a reading's timeout under a second. The home the defaults sit under is read from the user database, never from
+  `HOME`.
+- A settings file with modes and rules, its every key checked at load, and an event log appended per run, readable
+  by its owner alone (mode 0600) whichever write makes it first.
+- A store whose mutex is written aside and renamed into place, never flushed to the disk: a flush (on macOS, the whole
+  drive's cache) would cost every run seconds on a busy machine; a mutex a power loss leaves without its time is
+  broken at its directory's time plus the mutex's span instead, so it never holds the store longer. A check reads the
+  mutex's directory and time before the clock, in whole milliseconds, so that a mutex made again during it is never
+  read as made ahead of the clock and broken while held; a concurrency test of several processes changing one store
+  holds it.
+- Mutation tests in CI and before each release. For 0.1.0-alpha.1 alone (2026-12-25) they report the mutants
+  left alive without failing, each listed in `mutants-survived.txt` as a known limit; from 0.1.0 they fail on any.

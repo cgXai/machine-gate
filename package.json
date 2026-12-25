@@ -1,0 +1,36 @@
+{
+  "name": "machine-gate",
+  "version": "0.1.0-alpha.1",
+  "description": "Pre-alpha, not for production, macOS only. A local scheduler that starts each run only when a shared machine has room for its class (light, heavy or measure): a queue, start rules on memory, load and disk, and a guard for timing runs. Its known limits are listed in the README.",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "author": "Clément Gérard",
+  "repository": { "type": "git", "url": "git+https://github.com/cgXai/machine-gate.git" },
+  "bin": { "machine-gate": "./machine-gate" },
+  "files": ["machine-gate", "dist/", "README.md", "CHANGELOG.md", "LICENSE*"],
+  "os": ["darwin"],
+  "engines": { "node": ">=22.18" },
+  "packageManager": "pnpm@10.18.3",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run --coverage",
+    "mutants": "stryker run stryker.config.json",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "prepack": "pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/typescript-checker": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "~22.18.0",
+    "@vitest/coverage-v8": "^5.1.0",
+    "eslint": "^10.14.0",
+    "eslint-plugin-jsdoc": "^65.5.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.0"
+  }
+}

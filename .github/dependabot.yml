@@ -1,0 +1,17 @@
+# Updates proposed as pull requests, each run through the checks like any other: the npm dependencies and the actions
+# the workflows pin by hash, weekly, so that an advisory fixed upstream reaches the lock file without waiting for a
+# hand. Nothing merges by itself.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # The same day of age the install requires (pnpm-workspace.yaml's minimumReleaseAge), which a frozen install of a
+    # lock file Dependabot wrote would never check.
+    cooldown:
+      default-days: 1
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

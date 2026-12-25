@@ -1,0 +1,4 @@
+# Proofs left out on purpose, each reviewed: <file> TAB <mutators> TAB <reason>, the mutators `*` for a whole file
+# left out of both the coverage and the mutants. Held by test/disables.test.ts with mutants-equivalent.txt.
+src/cli/bin.ts	*	the entry only wires the real process to main (src/cli/main.ts), which the tests measure, and loads its modules inside its one guard
+src/cli/keeper.ts	*	a command entry point that only wires the real process to its measured module

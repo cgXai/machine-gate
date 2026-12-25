@@ -1,0 +1,28 @@
+# An invented project's settings for the run's tests: the lock's own values under names of its own, so that the
+# tests hold every behavior at the numbers a real machine runs with and none of them names a real project.
+prefix = KILN_
+name = kiln-gate
+lock = /tmp/kiln.lock
+state_dir = ~/.local/state/kiln
+poll = 5
+shared_poll = 2
+read_timeout = 10
+idle_share = 2
+memory_floor = 30
+memory_floor_file = /tmp/kiln.minmem
+load_ceiling = 15
+load_ceiling_file = /tmp/kiln.maxload
+disk_floor = 12
+disk_floor_file = /tmp/kiln.mindisk
+light_slots = 2
+light_slots_file = /tmp/kiln.lightslots
+disturbers_file = kiln.disturbers
+
+[mode away]
+tolerate = Heron Browser
+
+[mode shared]
+
+[rules]
+running = Wren Music, Heron Browser, Lark Browser, com.lark.backend -> shared
+default = away

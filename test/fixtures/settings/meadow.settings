@@ -1,0 +1,24 @@
+# A second invented project's settings: its modes chosen by rules, the first that holds.
+prefix = MEADOW_
+name = meadow-gate
+lock = meadow.lock
+state_dir = ~/.local/state/meadow
+poll = 5
+disturbers_file = meadow.disturbers
+
+# Day: nothing tolerated beside a measure.
+[mode day]
+
+# Night: the music player may stay open while it is idle.
+[mode night]
+tolerate = Reed Player
+
+# Quiet: while the editor or the renderer runs, one light run at a time.
+[mode quiet]
+light_slots = 1
+
+# The editor or the renderer running, then the night, then the day.
+[rules]
+running = Loom Editor, Kiln Render -> quiet
+window = 22:30-06:15 -> night
+default = day

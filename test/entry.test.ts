@@ -1,0 +1,141 @@
+/**
+ * The real chain, run as a user runs it: this tree's launcher, by `sh`, running its TypeScript entry under the Node that
+ * runs the tests, with no fake between. It holds what no test of `main` can see: the entry's wiring, the argument
+ * convention (the launcher passes its own path first, which every hint names) and the streams of a real process.
+ */
+
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+
+/** The launcher of this tree. */
+const LAUNCHER = join(dirname(fileURLToPath(import.meta.url)), "..", "machine-gate");
+
+/** This tree's root, which holds the launcher, the build's configuration and the TypeScript compiler. */
+const ROOT = dirname(LAUNCHER);
+
+/** Builds this tree as the package ships it into `out`: the compiler's status and streams. */
+function build(out: string): readonly [number | null, string, string] {
+  const built = spawnSync(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", "tsc"), "-p", join(ROOT, "tsconfig.build.json"), "--outDir", out], { encoding: "utf8" });
+  return [built.status, built.stdout, built.stderr];
+}
+
+/** The usage's first line, for the entry `entry`. */
+const usageLine = (entry: string): string => `usage: ${entry} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`;
+
+/** The directories the tests made, removed after each. */
+const made: string[] = [];
+
+afterEach(() => {
+  for (const dir of made.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A fresh home, so that no user's settings are read, its links resolved. */
+function home(): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "entry-")));
+  made.push(dir);
+  return dir;
+}
+
+/** The environment of a run: the Node that runs the tests first on the path, and the home `at`. */
+function envAt(at: string): Record<string, string> {
+  return { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: at };
+}
+
+describe("the real entry", () => {
+  it("prints its usage for --help, exit 0, nothing on stderr, the launcher's own path in its first line", () => {
+    const at = home();
+    const ran = spawnSync("/bin/sh", [LAUNCHER, "--help"], { env: envAt(at), encoding: "utf8" });
+    expect([ran.status, ran.stdout.split("\n")[0], ran.stderr, readdirSync(at)]).toStrictEqual([0, `usage: ${LAUNCHER} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`, "", []]);
+  });
+
+  it("refuses an unknown option in one line naming its usage, exit 2, nothing run and nothing made", () => {
+    const at = home();
+    const ran = spawnSync("/bin/sh", [LAUNCHER, "--bogus", "touch", join(at, "ran")], { env: envAt(at), encoding: "utf8" });
+    expect([ran.status, ran.stdout, ran.stderr, readdirSync(at)]).toStrictEqual([2, "", `error: machine-gate: unknown option --bogus (see: ${LAUNCHER} --help)\n`, []]);
+  });
+
+  it("gives every usage refusal one line whose hint, run by a shell as written, prints the usage", () => {
+    const refusals: readonly (readonly [readonly string[], Readonly<Record<string, string>>])[] = [
+      [["--bogus", "true"], {}],
+      [["true"], { MACHINE_GATE_CLASS: "quick" }],
+      [["--light", "--heavy", "true"], {}],
+      [["--gpu", "--gpu", "true"], {}],
+      [["--light", "--reserve", "7", "--for", "1h"], {}],
+      [["--reserve", "x", "--for", "1h"], {}],
+      [["--reserve", "7", "--for", "5h"], {}],
+      [["true"], { MACHINE_GATE_POLL: "0" }],
+    ];
+    const followed = refusals.map(([args, extra]) => {
+      const at = home();
+      const ran = spawnSync("/bin/sh", [LAUNCHER, ...args], { env: { ...envAt(at), ...extra }, encoding: "utf8" });
+      const hint = /\(see: (.+)\)\n$/u.exec(ran.stderr)?.[1] ?? "";
+      // Run as a user runs it: by a shell, from another directory.
+      const again = spawnSync("/bin/sh", ["-c", hint], { cwd: at, env: envAt(at), encoding: "utf8" });
+      return [args.join(" "), ran.status, ran.stderr.split("\n").length, again.status, again.stdout.split("\n")[0]];
+    });
+    const usage = `usage: ${LAUNCHER} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`;
+    expect(followed).toStrictEqual(refusals.map(([args]) => [args.join(" "), 2, 2, 0, usage]));
+  });
+
+  it("runs a command through the real lock, bounds that admit at once, exit 0, its output passed on and nothing of the lock left", () => {
+    const at = home();
+    const settings = join(at, "settings");
+    // Every place under the test's own directory, every bound open: the lock admits at once on any machine.
+    writeFileSync(settings, `lock = ${join(at, "lock")}\nstate_dir = ${join(at, "state")}\nmemory_floor = 0\nload_ceiling = off\ndisk_floor = 0\npoll = 0.1\n`);
+    const ran = spawnSync("/bin/sh", [LAUNCHER, "--light", "/bin/echo", "hi"], { env: { ...envAt(at), MACHINE_GATE_SETTINGS: settings }, encoding: "utf8" });
+    expect([ran.status, ran.stdout, ran.stderr, readdirSync(at).filter((name) => name.startsWith("lock")), existsSync(join(at, "state"))]).toStrictEqual([0, "hi\n", "", [], true]);
+  });
+
+  it("builds its entry as the package ships it and runs the result: the built bin.js prints the usage", () => {
+    const at = home();
+    expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);
+    const ran = spawnSync(process.execPath, [join(at, "dist", "cli", "bin.js"), "kiln", "--help"], { env: envAt(at), encoding: "utf8" });
+    expect([ran.status, ran.stdout.split("\n")[0], ran.stderr]).toStrictEqual([0, usageLine("kiln"), ""]);
+  });
+
+  it("loads before its guard only the line's writer, which loads only the escaper, every other module inside the try", () => {
+    const at = home();
+    expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);
+    const statics = (file: string): readonly string[] => [...readFileSync(file, "utf8").matchAll(/^import .* from "([^"]+)";$/gmu)].map((found) => found[1] ?? "");
+    expect([statics(join(at, "dist", "cli", "bin.js")), statics(join(at, "dist", "cli", "fatal.js")), statics(join(at, "dist", "escaped.js"))]).toStrictEqual([
+      ["node:child_process", "node:crypto", "node:os", "./fatal.js"],
+      ["../escaped.js"],
+      [],
+    ]);
+  });
+
+  it("fails closed when a module of the built entry is missing: one line, its path escaped, exit 2, the command not run, no stack trace", () => {
+    const at = home();
+    // A directory whose name drives a terminal: the cause, Node's own text, quotes the missing file's path.
+    const dist = join(at, "d\u001b[2J");
+    expect(build(dist)).toStrictEqual([0, "", ""]);
+    const missing = join(dist, "lock", "run.js");
+    rmSync(missing);
+    mkdirSync(join(at, "work"));
+    const ran = spawnSync(process.execPath, [join(dist, "cli", "bin.js"), "kiln", "--light", "touch", join(at, "work", "ran")], { env: envAt(at), encoding: "utf8" });
+    // Node's text names the missing file; held by its start and its end, the rest Node's.
+    const lines = ran.stderr.split("\n");
+    const shown = missing.replace("\u001b", "\\u001b");
+    expect([ran.status, ran.stdout, lines.length, lines[1], ran.stderr.includes("\u001b"), lines[0]?.startsWith(`error: machine-gate: the lock program cannot load: Cannot find module '${shown}'`), lines[0]?.endsWith("; the command was not run"), readdirSync(join(at, "work"))]).toStrictEqual([2, "", 2, "", false, true, true, []]);
+  });
+
+  it("exits 0 with nothing on stderr when its reader closes standard output, as --help | head does", async () => {
+    const at = home();
+    const child = spawn("/bin/sh", [LAUNCHER, "--help"], { env: envAt(at), stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.destroy();
+    let err = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      err += chunk;
+    });
+    const code = await new Promise<number | null>((done) => {
+      child.once("close", done);
+    });
+    expect([code, err]).toStrictEqual([0, ""]);
+  });
+});
