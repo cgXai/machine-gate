@@ -29,6 +29,7 @@ import { nameRange, SHARED_POLL_MS, wrongWith } from "./disturbers.ts";
 import { IDLE_SHARE, tenthsOf } from "./idle-app.ts";
 import { READ_TIMEOUT_MS } from "./query.ts";
 import { absent } from "./places.ts";
+import { PRIORITY_RANGE, priorityOf } from "./policy-files.ts";
 import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING } from "./readings.ts";
 import { hundredthsOf, milliseconds, percent } from "./quantities.ts";
 import { ruleOf, type Rule } from "./rules.ts";
@@ -112,7 +113,28 @@ export interface Settings {
   readonly modes: ReadonlyMap<string, Mode>;
   /** The rules choosing the mode, in the file's order, the first that holds winning (`rules.ts`); none if unset. */
   readonly rules: readonly Rule[];
+  /** The file of the priorities waiting runs are ranked by, read at each poll (`policy-files.ts`); every run alike if unset. */
+  readonly prioritiesFile: string | undefined;
+  /** The priority from which a light run ranks by its priority ahead of the light runs taken by arrival; no such tier if unset. */
+  readonly urgentFloor: number | undefined;
+  /** The file whose last change says the floors' writer lives, read at each poll; no age check if unset. */
+  readonly heartbeatFile: string | undefined;
+  /** How old the heartbeat may be before it is stale, in milliseconds; set exactly when `heartbeatFile` is. */
+  readonly heartbeatMaxAgeMs: number | undefined;
+  /** What a stale heartbeat does: `closed` holds every start, the memory floor read as 100%; `ignore` nothing. */
+  readonly staleFloor: StaleFloor;
+  /** The file of the path prefixes heavy runs may start under, read at each poll; every heavy run may start if unset. */
+  readonly holdHeavyFile: string | undefined;
 }
+
+/** What a stale heartbeat does: closes the floors, or leaves them as their files say. */
+export type StaleFloor = "closed" | "ignore";
+
+/** The longest a heartbeat may age, in seconds: one day, the longest poll (`POLL_MOST_S`), our choice. */
+export const HEARTBEAT_MOST_S = 86_400;
+
+/** A heartbeat's most age as written: a whole number of seconds, a digit other than 0 first, so that no leading zero passes. */
+const AGE = /^[1-9][0-9]*$/u;
 
 /** A share as `ps` prints one: digits, with one decimal at most, so that it reads as whole tenths exactly (`tenthsOf`). */
 const SHARE = /^[0-9]+(\.[0-9])?$/u;
@@ -200,6 +222,9 @@ const KINDS = {
   // The lock's places are made beside it and removed by the reaper: a path whose last part is no name (`~`, `.`, `..`,
   // `/`, a trailing slash) would put them on a directory of the user's, as the LOCK variable refuses.
   lock: { type: "path", range: "a path as for `path`, whose last part is a name: not `~`, `.`, `..`, nor ending in `/`", test: (value: string) => value !== "~" && !value.endsWith("/") && ![".", ".."].includes(basename(value)) && (!value.startsWith("~") || value.startsWith("~/")) },
+  priority: { type: "whole number", range: PRIORITY_RANGE, test: (value: string) => priorityOf(value) !== undefined },
+  age: { type: "seconds", range: `a whole number of seconds from 1 to ${String(HEARTBEAT_MOST_S)} (one day): digits only, no sign, point, exponent or leading zero`, test: (value: string) => AGE.test(value) && milliseconds(value, 1000, HEARTBEAT_MOST_S) !== undefined },
+  stale: { type: "closed or ignore", range: "closed or ignore", test: (value: string) => value === "closed" || value === "ignore" },
 } as const;
 
 /** A kind of value. */
@@ -249,10 +274,22 @@ export const KEYS = {
   disturbers_file: { field: "disturbersFile", modal: false, kind: "path", fallback: undefined, example: "~/.config/machine-gate/disturbers", basis: "none: no disturbers" },
   calm_process: { field: "calmProcess", modal: false, kind: "process", fallback: undefined, example: "Backup Agent", basis: "none: no calm process" },
   tolerate: { field: "tolerate", modal: true, kind: "names", fallback: undefined, example: "Media Player, Chat", basis: "none: no app tolerated" },
+  priorities_file: { field: "prioritiesFile", modal: false, kind: "path", fallback: undefined, example: "~/.config/acme-gate/priorities.json", basis: "none: every run of the same priority" },
+  urgent_floor: { field: "urgentFloor", modal: false, kind: "priority", fallback: undefined, example: "70", basis: "none: light runs by arrival alone" },
+  heartbeat_file: { field: "heartbeatFile", modal: false, kind: "path", fallback: undefined, example: "~/.local/state/acme-gate/heartbeat", basis: "none: the floors' files read whatever their writer's state" },
+  heartbeat_max_age: { field: "heartbeatMaxAgeMs", modal: false, kind: "age", fallback: undefined, example: "180", basis: "none: given with heartbeat_file, and only with it" },
+  stale_floor: { field: "staleFloor", modal: false, kind: "stale", fallback: "closed", example: "ignore", basis: "our choice: a writer that stopped can no longer raise a floor, so its stale floors hold every start" },
+  hold_heavy_file: { field: "holdHeavyFile", modal: false, kind: "path", fallback: undefined, example: "~/.config/acme-gate/heavy-prefixes", basis: "none: every heavy run may start" },
 } as const satisfies Readonly<Record<string, Entry>>;
 
 /** A key of the file. */
 export type Key = keyof typeof KEYS;
+
+/**
+ * The paths a file may not leave unset by a `~/` path without a home: the lock's, which the run cannot do without, and
+ * those whose absence would loosen what they guard (no age check of the floors, every heavy run admitted).
+ */
+const UNSET_REFUSED: readonly Key[] = ["lock", "heartbeat_file", "hold_heavy_file"];
 
 /** The settings of a missing file, each key's default, a path under `~/` read under `home` (unset without it). */
 export function defaults(home: string | undefined): Settings {
@@ -302,6 +339,11 @@ function settingsFrom(set: Texts, modes: ReadonlyMap<string, Mode> = new Map(), 
   const at = (field: Field): string | undefined => set.get(field);
   /** The field `field`'s value, which every table row with a default gives. */
   const sure = (field: Field): string => String(at(field));
+  /** The field `field`'s whole number times `scale`, its text checked by its kind; `undefined` when unset. */
+  const numberAt = (field: Field, scale = 1): number | undefined => {
+    const text = at(field);
+    return text === undefined ? undefined : Number(text) * scale;
+  };
   return {
     prefix: sure("prefix"),
     name: sure("name"),
@@ -324,6 +366,13 @@ function settingsFrom(set: Texts, modes: ReadonlyMap<string, Mode> = new Map(), 
     tolerate: at("tolerate"),
     modes,
     rules,
+    prioritiesFile: at("prioritiesFile"),
+    urgentFloor: numberAt("urgentFloor"),
+    heartbeatFile: at("heartbeatFile"),
+    // Whole seconds, checked by the key's kind: the count of milliseconds is exact.
+    heartbeatMaxAgeMs: numberAt("heartbeatMaxAgeMs", 1000),
+    staleFloor: sure("staleFloor") === "ignore" ? "ignore" : "closed",
+    holdHeavyFile: at("holdHeavyFile"),
   };
 }
 
@@ -406,6 +455,8 @@ export function parseSettings(text: string, file: string, home: string | undefin
   let inRules = false;
   /** The section being read: the base's, or a mode's by name, with its keys and where each was given. */
   let section: { readonly mode: string | undefined; readonly given: Map<Key, number>; readonly values: Map<string, string> } = { mode: undefined, given: new Map(), values: new Map() };
+  /** Where each key of the base was given. */
+  const baseGiven = section.given;
   /** Ends the section being read: a mode's keys go to its mode. */
   const close = (): void => {
     if (section.mode !== undefined) {
@@ -481,9 +532,9 @@ export function parseSettings(text: string, file: string, home: string | undefin
       return { error: refusal(file, number, `${key}: '${escaped(value, 80)}' is not ${result.why}`) };
     }
     if (result.value === undefined) {
-      // Unset, its default stands: none for every path but the lock's, which is refused instead.
-      if (key === "lock") {
-        return { error: refusal(file, number, "lock: a path under ~ needs a home, which the system's user database does not give") };
+      // Unset, its default stands: none for every path but those whose absence would loosen a bound, refused instead.
+      if (UNSET_REFUSED.includes(key)) {
+        return { error: refusal(file, number, `${key}: a path under ~ needs a home, which the system's user database does not give`) };
       }
     } else if (section.mode === undefined) {
       set.set(KEYS[key].field, result.value);
@@ -492,6 +543,13 @@ export function parseSettings(text: string, file: string, home: string | undefin
     }
   }
   close();
+  // The heartbeat's two keys go together: a file with no age would never be stale, an age with no file reads nothing.
+  for (const [one, other] of [["heartbeat_file", "heartbeat_max_age"], ["heartbeat_max_age", "heartbeat_file"]] as const) {
+    const line = baseGiven.get(one);
+    if (line !== undefined && !baseGiven.has(other)) {
+      return { error: refusal(file, line, `${one} is given without ${other}: both or neither`) };
+    }
+  }
   // A rule's mode is checked once every mode is read, so that the rules may come before the modes they name.
   const unknown = rules.find((rule) => !modes.has(rule.mode));
   if (unknown !== undefined) {

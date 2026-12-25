@@ -123,3 +123,113 @@ describe("ordered, with grants", () => {
     expect(grantedSeen).toBeGreaterThan(100);
   });
 });
+
+describe("ordered, with an urgent floor", () => {
+  /** Sessions a to e at 90, 70, 69, 50 and 0, the urgent floor at 70; ageing at 3 hours. */
+  const URGENT: Policy = { priorities: new Map([["a", 90], ["b", 70], ["c", 69], ["d", 50], ["e", 0]]), lowest: 0, ageingMs: 180 * MINUTE, urgent: 70 };
+
+  /** The same policy without its urgent floor. */
+  const PLAIN: Policy = { priorities: URGENT.priorities, lowest: URGENT.lowest, ageingMs: URGENT.ageingMs };
+
+  /** The ids of `queue` in the order `ordered` gives under `policy`. */
+  const under = (policy: Policy, queue: readonly Ticket[]): string[] => ordered(queue, policy, NOW).map((queued) => queued.id);
+
+  it("puts a light run charged at the floor or above before every light run taken by arrival, one below it among them", () => {
+    const early = ticket("early", { session: "unlisted", waited: 60 * MINUTE });
+    const below = ticket("below", { session: "c", waited: 30 * MINUTE });
+    const at = ticket("at", { session: "b" });
+    expect(under(URGENT, [early, below, at])).toStrictEqual(["at", "early", "below"]);
+    expect(under(URGENT, [at, below, early])).toStrictEqual(["at", "early", "below"]);
+    // The control: without the floor, the same runs go by arrival alone.
+    expect(under(PLAIN, [early, below, at])).toStrictEqual(["early", "below", "at"]);
+  });
+
+  it("ranks urgent light runs among themselves by priority, then by arrival", () => {
+    const queue = [ticket("b-old", { session: "b", waited: 20 * MINUTE }), ticket("a-new", { session: "a" }), ticket("b-new", { session: "b", waited: MINUTE })];
+    expect(under(URGENT, queue)).toStrictEqual(["a-new", "b-old", "b-new"]);
+  });
+
+  it("still puts a granted and an aged light run before an urgent one", () => {
+    const urgent = ticket("urgent", { session: "a" });
+    const aged = ticket("aged", { session: "unlisted", waited: 180 * MINUTE + 1 });
+    const granted = ticket("granted", { session: "unlisted", first: "g" });
+    expect(under(URGENT, [urgent, aged, granted])).toStrictEqual(["granted", "aged", "urgent"]);
+    // At the ageing's edge a plain light run is not aged yet: the urgent one goes first.
+    expect(under(URGENT, [ticket("edge", { session: "unlisted", waited: 180 * MINUTE }), urgent])).toStrictEqual(["urgent", "edge"]);
+  });
+
+  it("makes no unlisted session urgent, even under a floor of 0, and changes nothing of the heavy runs' order", () => {
+    const zero: Policy = { ...URGENT, urgent: 0 };
+    expect(under(zero, [ticket("unlisted", { session: "unlisted", waited: MINUTE }), ticket("e", { session: "e" }), ticket("d", { session: "d" })])).toStrictEqual(["d", "unlisted", "e"]);
+    const heavy = [ticket("c", { session: "c", runClass: "heavy", waited: MINUTE }), ticket("a", { session: "a", runClass: "heavy" }), ticket("x", { session: "unlisted", runClass: "heavy", waited: 9 * MINUTE })];
+    expect([under(URGENT, heavy), under(PLAIN, heavy)]).toStrictEqual([
+      ["a", "c", "x"],
+      ["a", "c", "x"],
+    ]);
+  });
+
+  /**
+   * The rule written once more, apart from `ordered`, in the form the private lock this package came from writes it
+   * (its `ordered`, from its urgent floor on): each ticket's key, compared field by field. Granted first, then aged,
+   * then the rest by priority (a light run's its session's only at the floor or above, else the lowest), each tier by
+   * arrival, then id by code units.
+   */
+  function model(queue: readonly Ticket[], policy: Policy): string[] {
+    const key = (one: Ticket): readonly [number, number, number, string] => {
+      if (one.first !== undefined) {
+        return [0, 0, one.enqueuedAt, one.id];
+      }
+      if (NOW - one.enqueuedAt > policy.ageingMs) {
+        return [1, 0, one.enqueuedAt, one.id];
+      }
+      // The private lock's rule as it reads there: a session's own priority, the lowest when unlisted, and a light run
+      // below the floor at the lowest; with no floor, every light run at the lowest.
+      const own = policy.priorities.get(one.session) ?? policy.lowest;
+      const priority = one.runClass === "light" && (policy.urgent === undefined || own < policy.urgent) ? policy.lowest : own;
+      return [2, -priority, one.enqueuedAt, one.id];
+    };
+    return [...queue]
+      .sort((one, two) => {
+        const [first, second] = [key(one), key(two)];
+        for (let index = 0; index < 3; index += 1) {
+          const difference = Number(first[index]) - Number(second[index]);
+          if (difference !== 0) {
+            return difference;
+          }
+        }
+        return first[3] < second[3] ? -1 : first[3] > second[3] ? 1 : 0;
+      })
+      .map((one) => one.id);
+  }
+
+  it("over seeded random queues of every class, urgent, plain, aged and granted, orders as the rule's model does", () => {
+    // A 32-bit linear congruential generator in exact integer steps, its high bits taken: a float's product would
+    // round past 2^53 and draw from a few values only.
+    let seed = 20_261_225;
+    const random = (below: number): number => {
+      seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+      return Math.floor((seed / 4_294_967_296) * below);
+    };
+    const sessions = ["a", "b", "c", "d", "e", "unlisted"];
+    const classes: readonly RunClass[] = ["light", "heavy", "measure"];
+    const floors = [undefined, 0, 70, 100];
+    /** How many light runs the urgent tier put before one that came earlier: a control that it was reached. */
+    let jumped = 0;
+    /** How many rounds the floor ordered otherwise than no floor would: the control that the law met the tier. */
+    let changed = 0;
+    for (let round = 0; round < 1000; round += 1) {
+      const floor = floors[random(4)];
+      const used: Policy = floor === undefined ? PLAIN : { ...URGENT, urgent: floor };
+      const queue = Array.from({ length: 1 + random(9) }, (_unused, index) =>
+        ticket(`t${String(random(3))}${String(index)}`, { session: String(sessions[random(6)]), runClass: classes[random(3)] ?? "light", waited: [0, MINUTE, 90 * MINUTE, 180 * MINUTE, 180 * MINUTE + 1][random(5)] ?? 0, ...(random(6) === 0 ? { first: `g${String(index)}` } : {}) }),
+      );
+      const order = ordered(queue, used, NOW).map((one) => one.id);
+      expect([round, order]).toStrictEqual([round, model(queue, used)]);
+      const lights = ordered(queue, used, NOW).filter((one) => one.runClass === "light" && one.first === undefined);
+      jumped += lights.filter((one, index) => lights.slice(index + 1).some((later) => later.enqueuedAt < one.enqueuedAt)).length;
+      changed += JSON.stringify(order) === JSON.stringify(ordered(queue, PLAIN, NOW).map((one) => one.id)) ? 0 : 1;
+    }
+    // At least one round in fifty for each: the draws reach the tier often enough that a rule dropping it fails here.
+    expect([jumped >= 20, changed >= 20]).toStrictEqual([true, true]);
+  });
+});

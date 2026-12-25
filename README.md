@@ -99,8 +99,8 @@ refused (exit 2), and so is `--help` among other words; a command that itself op
 | `--heavy` | the light runs; one heavy run at a time | full test suites, large builds, mutation testing |
 | `--measure` | nothing: it takes the place heavy runs take, so it waits until no heavy and no light run is going | benchmarks and timings that need a quiet machine |
 
-- **The queue.** Waiting light and heavy runs take their turn in arrival order within their class. A light or heavy
-  run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
+- **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless a
+  priorities file ranks them (`priorities_file`, below). A light or heavy run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
   the later one may start first. A run whose waiting process has died is removed from the queue by the next run that reads it.
 - **A waiting measure holds back new runs.** While a measure waits, no new light or heavy run starts, so the machine
   drains for it.
@@ -240,7 +240,40 @@ twice.
 | `disturbers_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/machine-gate/disturbers` | no | none: no disturbers |
 | `calm_process` | text | none | a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>) | `Backup Agent` | no | none: no calm process |
 | `tolerate` | names | none | a list of process names, separated by commas, each given once, each as a process is (calm_process) | `Media Player, Chat` | yes | none: no app tolerated |
+| `priorities_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/acme-gate/priorities.json` | no | none: every run of the same priority |
+| `urgent_floor` | whole number | none | a whole number from 0 to 100: digits only, no sign, point, exponent or leading zero | `70` | no | none: light runs by arrival alone |
+| `heartbeat_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/heartbeat` | no | none: the floors' files read whatever their writer's state |
+| `heartbeat_max_age` | seconds | none | a whole number of seconds from 1 to 86400 (one day): digits only, no sign, point, exponent or leading zero | `180` | no | none: given with heartbeat_file, and only with it |
+| `stale_floor` | closed or ignore | `closed` | closed or ignore | `ignore` | no | our choice: a writer that stopped can no longer raise a floor, so its stale floors hold every start |
+| `hold_heavy_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/acme-gate/heavy-prefixes` | no | none: every heavy run may start |
 <!-- settings-keys:end -->
+
+**Policy files.** Four keys name files the run reads again at every poll, so that a change takes effect without a
+restart. Each is refused at load in any form but its own, with one line naming the settings file and the line; a file
+that turns bad while runs wait is said once, on stderr, with its own file and line.
+
+- `priorities_file`: one JSON object, each key a path prefix or a `<prefix>SESSION` label, each value a whole
+  number from 0 to 100 (no sign, point, exponent or leading zero), as `{ "/work/alpha": 80, "/work/beta-": 20 }`. A
+  run is charged to the longest key its session (its checkout, or its `<prefix>SESSION`) starts with, at its end, at a `-`
+  or a `/`, or anywhere when the key itself ends in one of them, so that `/work/alpha2` is never charged to `/work/alpha`. Heavy runs then go by priority, then
+  arrival; light runs still by arrival alone. A missing, unreadable or malformed table is said once and ranks every
+  run alike: a bad table only drops the order, it never stops a run.
+- `urgent_floor`: a light run charged at this priority or above ranks by its priority ahead of the light runs taken
+  by arrival. A run waiting more than 3 hours, and a granted turn, still go first.
+- `heartbeat_file` with `heartbeat_max_age` (both or neither): a file the floors' writer touches at every tick. Its
+  last change alone says whether the writer lives: the floors' files (`memory_floor_file` and its siblings) keep their
+  own meaning and may be rewritten only when their value changes, so their age says nothing. A heartbeat older than
+  `heartbeat_max_age` seconds, or missing, is stale. Under `stale_floor = closed`, the default, a stale heartbeat
+  reads the memory floor as 100% and holds every start, logged once as a `stale` event with its age; it fails closed
+  because a writer that stopped can no longer raise a floor when the machine fills. `stale_floor = ignore` reads the
+  floors' files as usual.
+- `hold_heavy_file`: one absolute path per line (blank and `#` lines left out). A heavy run whose working directory
+  is under none of them waits, out of the queue so that it holds no other heavy run back, as a `held` wait said once;
+  light runs and measures go on. It keeps its arrival, so one held for more than 3 hours goes first once admitted. A missing or malformed list holds every heavy run, said once, so that a broken list
+  never admits all.
+
+A `~/` path that cannot be read for want of a home is refused for `heartbeat_file` and `hold_heavy_file`, as for the
+lock, since leaving either unset would loosen what it guards.
 
 **Where the lock lives.** The lock's directory must be yours and writable by no one else: a lock in `/tmp`, or in any
 directory another account may write in, is refused before anything is read or written, since another account could
@@ -354,7 +387,8 @@ which mode holds when. The defaults are starting points, not advice for your mac
 
 The package is a command, not a library: it ships no types and no module entry. Its run module
 (`machine-gate/dist/lock/run.js`) takes hooks a program could give it (a sweep at each poll, a command of its own, a
-turn ahead of the queue, the priorities waiting runs are ranked by); the `machine-gate` command runs with none.
+turn ahead of the queue, the priorities waiting runs are ranked by, which a `priorities_file` overrides); the
+`machine-gate` command runs with none.
 **Anything but the command is outside the package's versioning until 1.0**, and may change in any release.
 
 ## Contributing

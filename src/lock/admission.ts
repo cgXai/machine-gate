@@ -5,7 +5,8 @@
  * Its rules, each held by a test:
  * - heavy runs and measures are tried in order of priority, then of arrival; light runs by arrival alone (each at
  *   `lowest`), so that short runs take the light slots first come, first served and a stream of them from sessions
- *   ranked higher never holds one back;
+ *   ranked higher never holds one back; but a light run charged at the urgent floor (`urgent`) or above ranks by its
+ *   priority, ahead of every light run taken by arrival;
  * - a ticket waiting longer than `ageingMs` goes before every ticket not yet aged (aged tickets among themselves by
  *   arrival);
  * - a ticket given a turn (`first`, through the run's hooks) goes before every other, aged ones included (such
@@ -54,13 +55,25 @@ export interface Policy {
   readonly lowest: number;
   /** How long a ticket waits before it goes first, in ms. */
   readonly ageingMs: number;
+  /** The priority from which a light run of a session listed in `priorities` ranks by it; absent: none does. */
+  readonly urgent?: number;
 }
 
-/** The order tickets are tried in: granted first by arrival, then aged by arrival, then by priority (a light run's being `lowest`), then by arrival. */
+/**
+ * The order tickets are tried in: granted first by arrival, then aged by arrival, then by priority (a light run's
+ * being `lowest` unless it is urgent), then by arrival.
+ */
 export function ordered(queue: readonly Ticket[], policy: Policy, now: number): Ticket[] {
   const granted = (ticket: Ticket): boolean => ticket.first !== undefined;
   const aged = (ticket: Ticket): boolean => now - ticket.enqueuedAt > policy.ageingMs;
-  const priority = (ticket: Ticket): number => (ticket.runClass === "light" ? policy.lowest : (policy.priorities.get(ticket.session) ?? policy.lowest));
+  const priority = (ticket: Ticket): number => {
+    const charged = policy.priorities.get(ticket.session);
+    if (ticket.runClass !== "light") {
+      return charged ?? policy.lowest;
+    }
+    // A light run ranks by its priority only when it is charged at the urgent floor or above.
+    return policy.urgent !== undefined && charged !== undefined && charged >= policy.urgent ? charged : policy.lowest;
+  };
   return [...queue].sort((first, second) => {
     if (granted(first) !== granted(second)) {
       return granted(first) ? -1 : 1;

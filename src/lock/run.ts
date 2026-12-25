@@ -24,7 +24,12 @@
  * - the mode command, `--mode set <name>`, `--mode show` and `--mode clear` (`mode.ts`);
  * - the GPU slot (`--gpu`, the lock's path with `.gpu` added): one GPU run at a time machine-wide, held beside the
  *   run's class's place; a GPU run that finds it held gives its own place back and waits holding nothing, and a GPU
- *   ticket holds no run back while the GPU is held; its command is told by the `GPU` variable.
+ *   ticket holds no run back while the GPU is held; its command is told by the `GPU` variable;
+ * - the policy's data files the settings name, each read at every poll (`policy-files.ts`): the priorities waiting runs
+ *   are ranked by (`priorities_file`, and the urgent tier of light runs, `urgent_floor`); the heartbeat of the floors'
+ *   writer (`heartbeat_file`), which, stale under `stale_floor = closed`, holds every start, its memory floor read as
+ *   100%; and the prefixes heavy runs may start under (`hold_heavy_file`), a heavy run outside them held
+ *   out of the queue.
  *
  * What a machine's policy adds to this mechanism comes through the hooks (`Hooks`), which an embedder gives `run`: a
  * sweep at each poll, a command of its own, a turn claimed ahead of the queue, and the priorities a waiting run is
@@ -46,6 +51,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ordered, type Policy, type RunClass, type Ticket } from "./admission.ts";
 import { livesBy, type Child, type Reading } from "./child.ts";
 import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
+import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
 import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
 import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
 import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, variable as prefixed, type Settings, type Variable } from "./settings.ts";
@@ -127,10 +133,19 @@ export interface RunIo {
  * light run goes while a measure waits for the machine; `measure`: a measure waits; `reservation`: a campaign's
  * reservation holds; `changing`: the queue is being
  * changed; `store`: the store cannot be written for want of space (`storeFull`), or was made again once it was gone;
- * `queue`: runs are queued ahead; `gpu`: a GPU run goes; `memory`, `load`, `disk`: the machine is outside that bound;
- * `held`: within every bound, but the places it may take are held.
+ * `queue`: runs are queued ahead; `gpu`: a GPU run goes; `memory`, `load`, `disk`: the machine is outside that bound,
+ * or, for `memory`, a stale heartbeat closes its floor; `held`: within every bound, but the places it may take are
+ * held, or a heavy run the hold list does not admit.
  */
 export type WaitKind = "calm" | "unseen" | "lights" | "measure" | "reservation" | "changing" | "store" | "queue" | "gpu" | "memory" | "load" | "disk" | "held";
+
+/** Why a heavy run is held by the hold list `file` from the directory `cwd`: under none of its prefixes, or the list refused. */
+function holdWhy(file: string, cwd: string, read: { readonly prefixes: readonly string[] } | { readonly said: string }): string | undefined {
+  if ("said" in read) {
+    return `the hold list ${escaped(file, PATH_SHOWN)} cannot be used, so every heavy run is held`;
+  }
+  return read.prefixes.some((prefix) => isUnder(cwd, prefix)) ? undefined : `${escaped(cwd, PATH_SHOWN)} is under no prefix of ${escaped(file, PATH_SHOWN)}`;
+}
 
 /**
  * The key of the waiting line: the reason it prints, by its kind and its words (a disturber's name, the light slots'
@@ -961,11 +976,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
 
   const checkout = checkoutOf(io.cwd, checkoutRoot);
   const asked = sessionOf(io.env, checkout, settings);
-  /** The priorities as they read now: the hook's, read again at every call, else all equal. */
-  const prioritiesNow = (): Priorities => hooks.priorities?.(stateDir) ?? EQUAL;
+  /** The priorities file's reader, when the settings name one: it wins over the hooks'. */
+  const filePriorities = settings.prioritiesFile === undefined ? undefined : prioritiesReader(settings.prioritiesFile);
+  /** The priorities as they read now: the settings' file's, else the hook's, read again at every call, else all equal. */
+  const prioritiesNow = (): Priorities => filePriorities?.() ?? hooks.priorities?.(stateDir) ?? EQUAL;
   const charged = prioritiesNow().charge(asked)?.prefix;
   // Said only where priorities are kept: without them, every run is of the same priority.
-  if (hooks.priorities !== undefined && charged === undefined) {
+  if ((filePriorities !== undefined || hooks.priorities !== undefined) && charged === undefined) {
     log({ event: "no priority for this checkout: the lowest", session: asked });
   }
   const ticket: Ticket = {
@@ -1001,6 +1018,12 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   // Whether the store was made again once this run found it gone: once only, so that a store removed at every poll ends it.
   let remade = false;
   let saidRefused: string | undefined;
+  /** The hold list's reader, for a heavy run when the settings name one; none for any other run, which it never holds. */
+  const holdNow = runClass === "heavy" && settings.holdHeavyFile !== undefined ? holdReader(settings.holdHeavyFile) : undefined;
+  /** What was last said of the hold list, so that a refused list is said once while it stays so. */
+  let saidHold: string | undefined;
+  /** Whether the heartbeat was stale at the last poll, so that its staleness is logged once each time it turns stale. */
+  let wasStale = false;
   const roomEntry = join(at.room, String(io.pid));
   /**
    * The disturbers a measure was admitted beside, at its last check, by pid and name: the start the guard compares
@@ -1163,7 +1186,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           chargedNow.set(queued.session, found.priority);
         }
       }
-      const policy: Policy = { priorities: chargedNow, lowest: 0, ageingMs: AGEING_MS };
+      const policy: Policy = { priorities: chargedNow, lowest: 0, ageingMs: AGEING_MS, ...(settings.urgentFloor === undefined ? {} : { urgent: settings.urgentFloor }) };
       // A GPU ticket cannot go while another run holds the GPU slot: it holds no run back meanwhile,
       // where a GPU run that finds the place held waits holding nothing. Its limit: GPU tickets are ranked within their
       // class only, so a heavy GPU ticket may wait while light GPU runs take the GPU in turn.
@@ -1227,6 +1250,20 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         }
         await io.pause(RETRY_MS);
       }
+    }
+  };
+
+  /**
+   * Takes this run's ticket out of the queue once a change enqueued it, without waiting: a run the hold list holds
+   * holds no other heavy run back. A busy store leaves it for the next poll.
+   */
+  const leave = (): void => {
+    if (enqueued) {
+      const left = store.change((_snapshot, edit) => {
+        edit.release(ticket.id);
+        return true;
+      });
+      enqueued = left !== true;
     }
   };
 
@@ -1359,7 +1396,15 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         return endedWaiting(code);
       }
       const most = ceiling(ceilingVariable ?? current.loadCeiling);
-      const least = floor(current.memoryFloorPercent);
+      // A stale heartbeat closes the memory floor its writer keeps, at 100%, and holds every start (the wait below): the
+      // light slots' file is read as usual, since no run takes a slot while every start is held.
+      const beat = settings.heartbeatFile === undefined || settings.heartbeatMaxAgeMs === undefined || settings.staleFloor === "ignore" ? undefined : heartbeat(settings.heartbeatFile, settings.heartbeatMaxAgeMs, io.now());
+      const stale = beat?.stale === true ? beat : undefined;
+      if (stale !== undefined && !wasStale) {
+        log({ event: "stale", id: ticket.id, heartbeat: settings.heartbeatFile, ageMs: stale.ageMs, why: stale.why });
+      }
+      wasStale = stale !== undefined;
+      const least = stale === undefined ? floor(current.memoryFloorPercent) : { value: 100, said: undefined };
       const room = diskFloor(current.diskFloorHundredths);
       const count = lightSlots(current.lightSlots);
       // The light slots a run may take now: the first ones the slots file allows.
@@ -1401,9 +1446,29 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           wait = DOOR_SAID[door];
         }
       }
+      if (stale !== undefined) {
+        wait ??= { kind: "memory", why: `${stale.why}: the memory floor reads as 100%` };
+      }
+      const holdRead = holdNow?.();
+      const refusedHold = holdRead !== undefined && "said" in holdRead ? holdRead.said : undefined;
+      if (refusedHold !== saidHold) {
+        saidHold = refusedHold;
+        if (refusedHold !== undefined) {
+          io.err(`${settings.name}: ${refusedHold}: every heavy run is held\n`);
+        }
+      }
+      // A heavy run the list does not admit waits out of the queue, whatever else it waits for, so that it holds no other back.
+      const heldOut = holdRead === undefined || settings.holdHeavyFile === undefined ? undefined : holdWhy(settings.holdHeavyFile, io.cwd, holdRead);
+      if (heldOut !== undefined) {
+        wait = { kind: "held", why: heldOut };
+      }
       let position: number | undefined;
       try {
-        position = rank();
+        if (heldOut === undefined) {
+          position = rank();
+        } else {
+          leave();
+        }
       } catch (error: unknown) {
         const fault: unknown = Reflect.get(Object(error), "code");
         const full = storeFull(error);

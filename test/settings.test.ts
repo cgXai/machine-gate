@@ -56,6 +56,12 @@ describe("the settings file's parser", () => {
       "shared_poll = 0.5",
       "read_timeout = 3",
       "idle_share = 7.5",
+      "priorities_file = priorities.json",
+      "urgent_floor = 70",
+      "heartbeat_file = ~/beat",
+      "heartbeat_max_age = 180",
+      "stale_floor = ignore",
+      "hold_heavy_file = /f/hold",
       "",
     ].join("\r\n");
     expect(parsed(text)).toStrictEqual({
@@ -80,6 +86,12 @@ describe("the settings file's parser", () => {
       sharedPollMs: 500,
       readTimeoutMs: 3000,
       idleTenths: 75,
+      prioritiesFile: "/s/priorities.json",
+      urgentFloor: 70,
+      heartbeatFile: "/h/beat",
+      heartbeatMaxAgeMs: 180_000,
+      staleFloor: "ignore",
+      holdHeavyFile: "/f/hold",
     });
   });
 
@@ -98,13 +110,19 @@ describe("the settings file's parser", () => {
     }
   });
 
-  it("reads a path under ~ as unset with no home, its default standing, and refuses the lock's own there", () => {
-    const keys = Object.entries(KEYS).filter(([key, entry]) => entry.kind === "path" && key !== "lock");
+  it("reads a path under ~ as unset with no home, its default standing, and refuses there the lock's own and each path whose absence would open a bound", () => {
+    // The heartbeat and the hold list unset would loosen what they guard: no age check, every heavy run admitted.
+    const guards = ["lock", "heartbeat_file", "hold_heavy_file"];
+    const keys = Object.entries(KEYS).filter(([key, entry]) => entry.kind === "path" && !guards.includes(key));
     for (const [key] of keys) {
       expect([key, parseSettings(`${key} = ~/x\n`, "/s/lock.settings", undefined)]).toStrictEqual([key, { settings: defaults(undefined) }]);
     }
-    expect(keys.length).toBe(6);
-    expect(parseSettings("lock = ~/x\n", "/s/lock.settings", undefined)).toStrictEqual({ error: refused(1, "lock: a path under ~ needs a home, which the system's user database does not give") });
+    expect(keys.map(([key]) => key)).toStrictEqual(["state_dir", "memory_floor_file", "load_ceiling_file", "disk_floor_file", "light_slots_file", "disturbers_file", "priorities_file"]);
+    expect([parseSettings("lock = ~/x\n", "/s/lock.settings", undefined), parseSettings("heartbeat_max_age = 1\nheartbeat_file = ~/x\n", "/s/lock.settings", undefined), parseSettings("hold_heavy_file = ~/x\n", "/s/lock.settings", undefined)]).toStrictEqual([
+      { error: refused(1, "lock: a path under ~ needs a home, which the system's user database does not give") },
+      { error: refused(2, "heartbeat_file: a path under ~ needs a home, which the system's user database does not give") },
+      { error: refused(1, "hold_heavy_file: a path under ~ needs a home, which the system's user database does not give") },
+    ]);
   });
 
   it("refuses each malformed line, unknown key, key given twice or without a value, with one line naming the file and the line", () => {
@@ -258,9 +276,13 @@ describe("the settings file's parser", () => {
 
   it("names every key once, its example accepted and setting its one field, apart from the default", () => {
     const base = new Map(Object.entries(defaults("/h")));
+    // The heartbeat's two keys are given together or not at all: each is read beside the other's example.
+    const partners: Readonly<Record<string, "heartbeat_file" | "heartbeat_max_age">> = { heartbeat_file: "heartbeat_max_age", heartbeat_max_age: "heartbeat_file" };
     const fields = Object.entries(KEYS).map(([key, entry]) => {
-      const result = parsed(`${key} = ${entry.example}\n`);
-      return typeof result === "string" ? result : [key, Object.entries(result).filter(([field, value]) => field !== "modes" && field !== "rules" && value !== base.get(field)).map(([field]) => field)];
+      const partner = partners[key];
+      const result = parsed(`${key} = ${entry.example}\n${partner === undefined ? "" : `${partner} = ${KEYS[partner].example}\n`}`);
+      const partnerField = partner === undefined ? undefined : KEYS[partner].field;
+      return typeof result === "string" ? result : [key, Object.entries(result).filter(([field, value]) => field !== "modes" && field !== "rules" && field !== partnerField && value !== base.get(field)).map(([field]) => field)];
     });
     expect(fields).toStrictEqual(Object.entries(KEYS).map(([key, entry]) => [key, [entry.field]]));
     expect(new Set(Object.values(KEYS).map((entry) => entry.field)).size).toBe(Object.keys(KEYS).length);
@@ -292,6 +314,12 @@ describe("the settings file's defaults and place", () => {
       tolerate: undefined,
       modes: new Map(),
       rules: [],
+      prioritiesFile: undefined,
+      urgentFloor: undefined,
+      heartbeatFile: undefined,
+      heartbeatMaxAgeMs: undefined,
+      staleFloor: "closed",
+      holdHeavyFile: undefined,
     });
     expect([defaults(undefined).stateDir, DEFAULT_PREFIX, SETTINGS_VARIABLE]).toStrictEqual([undefined, "MACHINE_GATE_", "MACHINE_GATE_SETTINGS"]);
   });
@@ -468,7 +496,7 @@ describe("the settings' documented schema", () => {
 
   it("gives every default its basis, a source, our choice or an estimate to check, and every key without one its meaning", () => {
     const unsaid = Object.entries(KEYS).filter(([, entry]) => !(entry.fallback === undefined ? /^none: ./u : /^(?:our choice: |estimate, to check: |the tool's name)/u).test(entry.basis));
-    expect([Object.keys(KEYS).length, unsaid]).toStrictEqual([19, []]);
+    expect([Object.keys(KEYS).length, unsaid]).toStrictEqual([25, []]);
   });
 
   it("lists in the README every refusal of the disturbers file, written from the one reason table", () => {
@@ -584,6 +612,12 @@ describe("an invented project's settings file", () => {
           ["harvest", { pollMs: 750, memoryFloorPercent: 60, lightSlots: 1, idleTenths: 10 }],
         ]),
         rules: [],
+        prioritiesFile: undefined,
+        urgentFloor: undefined,
+        heartbeatFile: undefined,
+        heartbeatMaxAgeMs: undefined,
+        staleFloor: "closed",
+        holdHeavyFile: undefined,
       },
     });
   });
@@ -1047,5 +1081,158 @@ describe("the settings' quantities", () => {
     const only = parseSettings("[mode calm]\nlight_slots = 1\n", "/s/lock.settings", undefined);
     const settings = "settings" in only ? only.settings : defaults(undefined);
     expect(merged(settings, settings.modes.get("calm"))).toStrictEqual({ ...settings, lightSlots: 1 });
+  });
+});
+
+describe("the policy's keys", () => {
+  /** What a priority is, written out here so that the code's range is checked, never read back. */
+  const PRIORITY = "a whole number from 0 to 100: digits only, no sign, point, exponent or leading zero";
+  /** What the heartbeat's most age is, written out the same way. */
+  const AGE = "a whole number of seconds from 1 to 86400 (one day): digits only, no sign, point, exponent or leading zero";
+
+  it("refuses each value out of its key's range, at the range's edges and one past them, and every other form of a number", () => {
+    const cases: readonly (readonly [string, string, string | undefined])[] = [
+      ["urgent_floor", "0", undefined],
+      ["urgent_floor", "100", undefined],
+      ["urgent_floor", "101", PRIORITY],
+      ...["-1", "+1", "-0", "00", "07", "1.0", "1.", ".5", "1e2", "1 0", "0x1", "seventy"].map((value) => ["urgent_floor", value, PRIORITY] as const),
+      ["heartbeat_max_age", "1", undefined],
+      ["heartbeat_max_age", "86400", undefined],
+      ["heartbeat_max_age", "0", AGE],
+      ["heartbeat_max_age", "86401", AGE],
+      ...["-1", "+1", "01", "1.5", "180.0", "1e3", "1 80", "3m"].map((value) => ["heartbeat_max_age", value, AGE] as const),
+      ["stale_floor", "closed", undefined],
+      ["stale_floor", "ignore", undefined],
+      ...["Closed", "open", "off", "closed # x"].map((value) => ["stale_floor", value, "closed or ignore"] as const),
+    ];
+    for (const [key, value, why] of cases) {
+      // The heartbeat's most age is read beside its file, which it needs.
+      const result = parsed(`${key} = ${value}\n${key === "heartbeat_max_age" ? "heartbeat_file = /b\n" : ""}`);
+      expect([key, value, typeof result === "string" ? result : undefined]).toStrictEqual([key, value, why === undefined ? undefined : refused(1, `${key}: '${value}' is not ${why}`)]);
+    }
+  });
+
+  it("parses each value once, into the whole units the run uses", () => {
+    const read = parsed("urgent_floor = 0\nheartbeat_file = /b\nheartbeat_max_age = 86400\n");
+    expect(typeof read === "string" ? read : [read.urgentFloor, read.heartbeatFile, read.heartbeatMaxAgeMs, read.staleFloor]).toStrictEqual([0, "/b", 86_400_000, "closed"]);
+  });
+
+  it("refuses a heartbeat's file without its most age and the age without the file, naming the line of the one given", () => {
+    expect([parsed("# x\nheartbeat_file = /b\n"), parsed("heartbeat_max_age = 180\n"), parsed("stale_floor = ignore\n")]).toStrictEqual([
+      refused(2, "heartbeat_file is given without heartbeat_max_age: both or neither"),
+      refused(1, "heartbeat_max_age is given without heartbeat_file: both or neither"),
+      { ...defaults("/h"), staleFloor: "ignore" },
+    ]);
+  });
+
+  it("are no key a mode may set", () => {
+    for (const key of ["priorities_file", "urgent_floor", "heartbeat_file", "heartbeat_max_age", "stale_floor", "hold_heavy_file"]) {
+      expect([key, parsed(`[mode a]\n${key} = 1\n`)]).toStrictEqual([key, refused(2, `${key} cannot be set by a mode, only above the first [mode <name>] line`)]);
+    }
+  });
+});
+
+/**
+ * A shared machine's real settings file as one installation runs it (2026-12-25), its project's word replaced by
+ * `foundry` and its apps' names by invented ones, every other character kept: a file written for the private lock this
+ * package came from, which this package must read to the same values.
+ */
+const FOUNDRY_SETTINGS = [
+  "# The private lock's settings (src/lock/settings.ts reads them): the prefix of its environment variables, its",
+  "# thresholds, and the paths it read from its variables' defaults and /tmp files before it read a settings file,",
+  "# so that every session's environment and every file path works unchanged. A path is absolute, starts ~/, or is",
+  "# relative to this file's directory.",
+  "prefix = FOUNDRY_RUN_",
+  "name = foundry-run",
+  "lock = /tmp/foundry-run.lock",
+  "state_dir = ~/.local/state/foundry-run",
+  "poll = 5",
+  "shared_poll = 2",
+  "read_timeout = 10",
+  "idle_share = 2",
+  "memory_floor = 30",
+  "memory_floor_file = /tmp/foundry-run.minmem",
+  "load_ceiling = 15",
+  "load_ceiling_file = /tmp/foundry-run.maxload",
+  "disk_floor = 12",
+  "disk_floor_file = /tmp/foundry-run.mindisk",
+  "light_slots = 2",
+  "light_slots_file = /tmp/foundry-run.lightslots",
+  "disturbers_file = disturbers",
+  "",
+  "# Away: the machine is free; a measure may start beside the browser while it is idle.",
+  "[mode away]",
+  "tolerate = Heron Browser",
+  "",
+  "# Shared: the owner is at the machine; nothing is tolerated beside a measure.",
+  "[mode shared]",
+  "",
+  "# Which mode applies: the first rule that holds, read at each admission poll. Shared while one of the owner's",
+  "# apps runs (each name as ps lists it, as the disturbers file names them), away while none does. `--mode set <name>`",
+  "# wins over every rule, and `--mode clear` returns to them.",
+  "[rules]",
+  "running = Wren Music, Heron Browser, Lark Browser, com.lark.backend -> shared",
+  "default = away",
+  "",
+].join("\n");
+
+/** The keys that installation adds for its policy files, above its first mode: the same file with five lines more from line 22. */
+const FOUNDRY_POLICY = FOUNDRY_SETTINGS.replace("disturbers_file = disturbers\n", "disturbers_file = disturbers\npriorities_file = priorities.json\nurgent_floor = 70\nheartbeat_file = /tmp/foundry-run.heartbeat\nheartbeat_max_age = 180\nhold_heavy_file = heavy-prefixes\n");
+
+/** The settings `FOUNDRY_SETTINGS` gives, every value written out here. */
+const FOUNDRY_READ: Settings = {
+  prefix: "FOUNDRY_RUN_",
+  name: "foundry-run",
+  lock: "/tmp/foundry-run.lock",
+  stateDir: "/h/.local/state/foundry-run",
+  pollMs: 5000,
+  sharedPollMs: 2000,
+  readTimeoutMs: 10_000,
+  idleTenths: 20,
+  memoryFloorPercent: 30,
+  memoryFloorFile: "/tmp/foundry-run.minmem",
+  loadCeiling: 1500,
+  loadCeilingFile: "/tmp/foundry-run.maxload",
+  diskFloorHundredths: 1200,
+  diskFloorFile: "/tmp/foundry-run.mindisk",
+  lightSlots: 2,
+  lightSlotsFile: "/tmp/foundry-run.lightslots",
+  disturbersFile: "/s/disturbers",
+  calmProcess: undefined,
+  tolerate: undefined,
+  modes: new Map([
+    ["away", { tolerate: "Heron Browser" }],
+    ["shared", {}],
+  ]),
+  rules: [
+    { kind: "running", names: ["Wren Music", "Heron Browser", "Lark Browser", "com.lark.backend"], mode: "shared", line: 34 },
+    { kind: "default", mode: "away", line: 35 },
+  ],
+  prioritiesFile: undefined,
+  urgentFloor: undefined,
+  heartbeatFile: undefined,
+  heartbeatMaxAgeMs: undefined,
+  staleFloor: "closed",
+  holdHeavyFile: undefined,
+};
+
+describe("a shared machine's real settings file", () => {
+  it("reads to the values its own lock reads, every one written out", () => {
+    expect(parsed(FOUNDRY_SETTINGS)).toStrictEqual(FOUNDRY_READ);
+  });
+
+  it("reads with its policy keys to the same values, and those keys' own, its rules' lines moved by the keys added", () => {
+    expect(parsed(FOUNDRY_POLICY)).toStrictEqual({
+      ...FOUNDRY_READ,
+      rules: [
+        { kind: "running", names: ["Wren Music", "Heron Browser", "Lark Browser", "com.lark.backend"], mode: "shared", line: 39 },
+        { kind: "default", mode: "away", line: 40 },
+      ],
+      prioritiesFile: "/s/priorities.json",
+      urgentFloor: 70,
+      heartbeatFile: "/tmp/foundry-run.heartbeat",
+      heartbeatMaxAgeMs: 180_000,
+      holdHeavyFile: "/s/heavy-prefixes",
+    });
   });
 });
