@@ -181,8 +181,16 @@ describe("the heartbeat", () => {
     const most = 180_000;
     expect(heartbeat(file, most, 1_000_000_000 + most)).toStrictEqual({ stale: false });
     expect(heartbeat(file, most, 1_000_000_000 + most + 1000)).toStrictEqual({ stale: true, ageMs: most + 1000, why: `the heartbeat ${file} is stale` });
-    // A touch ahead of the clock is fresh: its age is below 0, never past the most.
-    expect(heartbeat(file, most, 999_000_000)).toStrictEqual({ stale: false });
+  });
+
+  it("is fresh up to 5 seconds ahead of the clock, and stale one millisecond further, so that a touch in the future never keeps it fresh", () => {
+    const file = beatAt(1_000_000);
+    const most = 180_000;
+    expect(heartbeat(file, most, 1_000_000_000)).toStrictEqual({ stale: false });
+    expect(heartbeat(file, most, 999_995_000)).toStrictEqual({ stale: false });
+    expect(heartbeat(file, most, 999_994_999)).toStrictEqual({ stale: true, ageMs: -5001, why: `the heartbeat ${file} is ahead of the clock` });
+    // Far ahead, a day: stale, whatever the most age.
+    expect(heartbeat(file, 86_400_000, 913_600_000)).toStrictEqual({ stale: true, ageMs: -86_400_000, why: `the heartbeat ${file} is ahead of the clock` });
   });
 
   it("is stale when missing or unreadable, said with its cause", () => {

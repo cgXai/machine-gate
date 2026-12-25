@@ -226,10 +226,18 @@ export function isUnder(cwd: string, prefix: string): boolean {
 }
 
 /**
+ * How far ahead of the clock a heartbeat's last change may be and still count as fresh, in ms: 5 seconds, our choice,
+ * room for a file system's rounding of times, never for a clock stepped back or a file touched in the future, which
+ * would otherwise keep a dead writer's heartbeat fresh until the clock caught up.
+ */
+const AHEAD_MOST_MS = 5000;
+
+/**
  * The heartbeat `file` as the clock reads it at `now`, in ms: stale when its last change (its mtime, a link followed)
- * is more than `mostMs` ago, or when it is missing or cannot be read, with why and its age (`null` without one); fresh
- * otherwise, a change ahead of the clock included. Only this file's age is read: the floors' files keep their own
- * meaning and are written only when their value changes, so that their age says nothing of their writer.
+ * is more than `mostMs` ago or more than `AHEAD_MOST_MS` ahead of `now`, or when it is missing or cannot be read, with
+ * why and its age (below 0 ahead of the clock; `null` without one); fresh otherwise. Only this file's age is read: the
+ * floors' files keep their own meaning and are written only when their value changes, so that their age says nothing
+ * of their writer.
  */
 export function heartbeat(file: string, mostMs: number, now: number): { readonly stale: false } | { readonly stale: true; readonly ageMs: number | null; readonly why: string } {
   const shown = escaped(file, PATH_SHOWN);
@@ -240,5 +248,8 @@ export function heartbeat(file: string, mostMs: number, now: number): { readonly
     return { stale: true, ageMs: null, why: absent(error) ? `the heartbeat ${shown} is missing` : `the heartbeat ${shown} cannot be read (${escaped(String(Reflect.get(Object(error), "code")), GIVEN_SHOWN)})` };
   }
   const ageMs = now - changed;
+  if (ageMs < -AHEAD_MOST_MS) {
+    return { stale: true, ageMs, why: `the heartbeat ${shown} is ahead of the clock` };
+  }
   return ageMs > mostMs ? { stale: true, ageMs, why: `the heartbeat ${shown} is stale` } : { stale: false };
 }

@@ -263,7 +263,8 @@ that turns bad while runs wait is said once, on stderr, with its own file and li
 - `heartbeat_file` with `heartbeat_max_age` (both or neither): a file the floors' writer touches at every tick. Its
   last change alone says whether the writer lives: the floors' files (`memory_floor_file` and its siblings) keep their
   own meaning and may be rewritten only when their value changes, so their age says nothing. A heartbeat older than
-  `heartbeat_max_age` seconds, or missing, is stale. Under `stale_floor = closed`, the default, a stale heartbeat
+  `heartbeat_max_age` seconds, missing, or changed more than 5 seconds ahead of the clock (a clock stepped back, a
+  file touched in the future, which would otherwise keep a dead writer fresh) is stale. Under `stale_floor = closed`, the default, a stale heartbeat
   reads the memory floor as 100% and holds every start, logged once as a `stale` event with its age; it fails closed
   because a writer that stopped can no longer raise a floor when the machine fills. `stale_floor = ignore` reads the
   floors' files as usual.

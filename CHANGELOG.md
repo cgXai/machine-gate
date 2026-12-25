@@ -12,8 +12,9 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   labels and whole priorities from 0 to 100, each run charged to its longest prefix (a malformed table is said once
   and ranks every run alike); `urgent_floor`, from which a light run ranks by its priority ahead of the light runs
   taken by arrival, ageing and grants still first; `heartbeat_file` and `heartbeat_max_age`, given together, whose
-  file's age alone says whether the floors' writer lives, a stale or missing heartbeat holding every start under
-  `stale_floor = closed` (the default; `ignore` reads the floors' files as usual), logged once as `stale`; and
+  file's age alone says whether the floors' writer lives, a stale or missing heartbeat, or one changed more than 5
+  seconds ahead of the clock, holding every start under `stale_floor = closed` (the default; `ignore` reads the
+  floors' files as usual), logged once as `stale`; and
   `hold_heavy_file`, absolute path prefixes outside which a heavy run waits out of the queue (wait kind `held`),
   logged once per turn as `held` and `rejoined`, its arrival kept, a missing or malformed list holding every heavy run.
 

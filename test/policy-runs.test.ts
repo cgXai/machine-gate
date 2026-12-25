@@ -96,6 +96,19 @@ describe("a stale heartbeat", () => {
     expect(records(fake, "stale").map((record) => record["ageMs"])).toStrictEqual([200_000, 190_000]);
   });
 
+  it("touched more than 5 seconds ahead of the clock closes the floor as stale, logged once, until it is touched at the clock", async () => {
+    const { fake, beat } = beating(undefined);
+    touched(beat, fake, -5001);
+    fake.steps.push(() => {
+      touched(beat, fake, 0);
+    });
+    expect(await runs(fake, ["--light", "x"])).toBe(0);
+    const why = `the heartbeat ${beat} is ahead of the clock: the memory floor reads as 100%`;
+    expect(fake.err).toStrictEqual([`kiln-gate: waiting, light (${why}, ${rest(100)})`]);
+    expect(records(fake, "stale").map((record) => [record["ageMs"], record["why"]])).toStrictEqual([[-5001, `the heartbeat ${beat} is ahead of the clock`]]);
+    expect([waits(fake), fake.commands.length]).toStrictEqual([[["memory", why]], 1]);
+  });
+
   it("under stale_floor = ignore leaves the floors as their files say: stale or missing, the run starts at once", async () => {
     for (const age of [181_000, undefined]) {
       const { fake, beat } = beating("ignore");
