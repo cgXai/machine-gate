@@ -98,6 +98,7 @@ describe("reportSurvivors", () => {
         at([{ mutatorName: "Regex", status: "Survived", location: { start: { line: "1", column: 1 } } }]),
         at([mutant("Regex", "Killed", 1, 1), mutant("Regex", "Dead", 1, 1)]),
         at([mutant("regex", "Survived", 1, 1)]),
+        at([mutant("xRegex", "Survived", 1, 1)]),
         at([mutant("Regex", "Survived", 1, 1)].concat([mutant("Reg ex", "NoCoverage", 2, 1)])),
         { files: { "a b.ts": { mutants: [] } } },
         { files: { "": { mutants: [] } } },
@@ -125,6 +126,7 @@ describe("reportSurvivors", () => {
       { error: "the report's mutant 1 of a.ts has no mutator, status and start line and column" },
       { error: "the report's mutant 2 of a.ts has a status Stryker does not write: Dead" },
       { error: "the report's mutant 1 of a.ts names a mutator the register cannot hold: regex" },
+      { error: "the report's mutant 1 of a.ts names a mutator the register cannot hold: xRegex" },
       { error: "the report's mutant 2 of a.ts names a mutator the register cannot hold: Reg ex" },
       { error: "the report names a file the register cannot hold: a b.ts" },
       { error: "the report names a file the register cannot hold: " },
@@ -187,6 +189,10 @@ describe("registerEntries", () => {
 describe("registerProblems", () => {
   it("finds none when the register lists exactly the mutants alive, each as many times, in any order", () => {
     expect(registerProblems(["b 2", "a 1", "b 2"], ["a 1", "b 2", "b 2"])).toStrictEqual([]);
+  });
+
+  it("names the mutants alive it lacks in order, however the run gives them", () => {
+    expect(registerProblems([], ["c 3", "a 1", "b 2"])).toStrictEqual(["not listed: a 1", "not listed: b 2", "not listed: c 3"]);
   });
 
   it("names each mutant alive the register lacks, then each it lists that is not alive, as many times as each differs", () => {
