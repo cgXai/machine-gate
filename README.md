@@ -3,6 +3,7 @@
 > **Pre-alpha (0.1.0-alpha.1): not for production.** macOS only; Linux is planned for 0.1.0.
 > Expect breaking changes before 0.1.0.
 > What is not done yet is listed under [Known limits](#known-limits).
+> No support promise: it is shared as it is, to be adapted freely; issues and pull requests are welcome.
 
 Starts a command only when the machine can take it.
 
@@ -62,12 +63,12 @@ npm install --global machine-gate
 machine-gate --light echo hello
 ```
 
-From a clone (Node runs the TypeScript sources directly):
+From a clone, with pnpm as `packageManager` names it (Node runs the TypeScript sources directly):
 
 ```sh
 git clone https://github.com/cgXai/machine-gate.git
 cd machine-gate
-pnpm install
+pnpm install --frozen-lockfile
 ./machine-gate --light echo hello
 ```
 
@@ -346,7 +347,7 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 - a line of `ps` the guard cannot read holds every measure, and invalidates a running one, while the process that prints it lives, said with the line (`ps line <k> unreadable: '<text>'`). In the C locale `ps` escapes control and non-ASCII bytes (a newline in a name prints as `\012`, on one line: probed on macOS on 2026-12-20 with `exec -a` and on 2026-12-21 with a process started through a link whose name holds a newline), so a well-formed listing has none; skipping the line could skip a disturber;
 - a listing is taken as whole when it holds launchd (pid 1) and the lock's own process: a listing narrowed so that both stay visible would pass. None is known on macOS, where `/bin/ps` is setuid root, and a sandbox that hides other processes hides the lock too;
 - any nonzero exit of `ps` voids a measure; under process churn it was not seen (2026-12-21, on one Mac under load: 300 runs of the guard's listing while 2,000 short `sleep` processes came and went, every one exiting 0);
-- the share of a disturber admitted idle is `ps`'s `%cpu`, a decaying average, read once per reading: a burst between two readings may read under `idle_share` or have decayed by the next one, unseen. How short a burst goes unseen is unmeasured (tracked in the Status list below);
+- the share of a disturber admitted idle is `ps`'s `%cpu`, a decaying average, read once per reading: a burst between two readings may read under `idle_share` or have decayed by the next one, unseen. How short a burst goes unseen is unmeasured (listed under [Known limits](#known-limits));
 - one threshold, `idle_share` (2% by default), both admits a measure beside an idle disturber and voids it: a disturber idling near it may admit a measure, then void it at the next reading, run after run;
 - the shares are a second `ps` reading, milliseconds after the listing: they carry no control of their own (launchd and the lock), and a process that starts or ends between the two readings is in one only;
 - a process the measured command starts inside the bundle of a disturber admitted idle counts in that disturber's share, which fails safe: it voids the measure as `turned busy`;
@@ -355,6 +356,7 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 - its cost: one `ps` of every process every `shared_poll` (2 seconds by default), and one more for the shares while a disturber admitted idle runs beside the measure. Measured 2026-12-20 on one Mac under load (549 processes, five runs of `/usr/bin/time -p env LC_ALL=C ps -A -o pid=,ppid=,comm=`): 0.03 to 0.05 s of wall time, 0.00 s of user time and 0.02 to 0.03 s of system time per `ps`, about 1 to 1.5% of one core at one reading every 2 seconds; not yet measured on an idle machine;
 - each reading is given `read_timeout` (10 seconds by default), the `ps` of each start time included, about 200 times what one took; a reading that hangs delays its poll, and the signals the run answers, by up to that bound, unless its command cannot be killed: one in an uninterruptible kernel wait holds the run until the kernel releases it (review only: no test can make such a wait);
 - nothing else of the machine's use is watched, and no process is signalled, paused or asked anything, but the readings the guard starts, each killed past its `read_timeout`.
+
 ## Exit codes
 
 | Code | Meaning |
