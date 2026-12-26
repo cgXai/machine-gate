@@ -85,6 +85,19 @@ export function machineSize(output: string | undefined): Size | undefined {
   return Number.isSafeInteger(cores) && Number.isSafeInteger(memoryBytes) ? { cores, memoryBytes } : undefined;
 }
 
+/**
+ * Why the heavy slots file, changed at `changedMs`, is stale at `nowMs` under its most age `mostMs`, `undefined` while
+ * it counts: strictly younger than its most age, so that an age equal to it is stale; a file changed after now (a clock
+ * that jumped back, a `touch -t` into the future) is stale too, since its age cannot be known.
+ */
+export function slotsStale(changedMs: number, nowMs: number, mostMs: number): string | undefined {
+  const ageMs = nowMs - changedMs;
+  if (ageMs < 0) {
+    return "is ahead of the clock";
+  }
+  return ageMs >= mostMs ? `is ${String(Math.floor(ageMs / 1000))} s old, not younger than ${String(mostMs / 1000)} s` : undefined;
+}
+
 /** What a second heavy run's fit is judged on. */
 export interface Fit {
   /** What the run asking for the second place declares. */

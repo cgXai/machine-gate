@@ -56,7 +56,7 @@ import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files
 import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
 import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, heavySlotsReader, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
 import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, variable as prefixed, type Settings, type Variable } from "./settings.ts";
-import { coresOf, type Declaration, declarationOf, machineSize, memoryOf, MOST_CORES, MOST_MEMORY_MIB, secondHeavyRefusal, SIZE_QUERY } from "./fit.ts";
+import { coresOf, type Declaration, declarationOf, machineSize, memoryOf, MOST_CORES, MOST_MEMORY_MIB, secondHeavyRefusal, SIZE_QUERY, slotsStale } from "./fit.ts";
 import { directoryState, type Edit, type Snapshot, type State } from "./state.ts";
 import { idleShare, MACOS_BUNDLE, percentOf, shareOf, type Idleness } from "./idle-app.ts";
 import { active, factsOf, modeCommand, readMode } from "./mode.ts";
@@ -931,6 +931,11 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   const needs = { cores: declaredNow.cores ?? 1, memoryMiB: declaredNow.memoryMiB ?? 0 };
   const command = [name, ...commandArgs];
   const { lock, pollMs, calm, disturbersFile, disturbersRequired, ceilingFile, floorFile, diskFile, slotsFile, heavyFile, stateDir, sharedPollMs, readTimeoutMs } = settingsOf(io.env, settings);
+  // The settings refuse their own heavy slots file without a most age; one the variable names is held to the same.
+  if (heavyFile !== undefined && settings.heavySlotsMaxAgeMs === undefined) {
+    io.err(`${usageError(settings.name, `${prefixed(settings, "HEAVY_SLOTS_FILE")} is read only beside heavy_slots_max_age in the settings, so that a file its writer stopped writing goes stale`, script)}\n`);
+    return 2;
+  }
   /**
    * How a tolerated app is judged idle: the one detector, under the active mode's share, read at each admission poll
    * only, so that a measure's guard keeps the mode it was admitted under.
@@ -1066,6 +1071,21 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   const sayWait = onChange();
   /** Whether the second heavy place's verdict at admission changed since it was last logged: logged once per change, never per poll. */
   const logSecond = onChange();
+  /** Whether the heavy slots file's staleness changed since it was last said: said once while it stays stale. */
+  const sayStale = onChange();
+  /**
+   * Why the heavy slots file is stale now, `undefined` while it counts or while there is none (`slotsStale`): its age
+   * the only thing read besides its text, the reason a governor wrote 2 being its own; one whose age cannot be read is stale.
+   */
+  const heavyStale = (file: string, mostMs: number): string | undefined => {
+    let changed: number | undefined;
+    try {
+      changed = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    } catch (error: unknown) {
+      return `cannot be read (${escaped(String(Reflect.get(Object(error), "code")), 40)})`;
+    }
+    return changed === undefined ? undefined : slotsStale(changed, io.now(), mostMs);
+  };
   /**
    * Why the second heavy place refuses this run now, `undefined` when it fits (`secondHeavyRefusal`): the machine's
    * size read here alone, the first run's declaration from the lock's file, the free memory `freePercent` read at
@@ -1490,7 +1510,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       // The heavy places a heavy run may take now: the lock, and a second one only while the heavy slots' file says 2,
       // and never for a GPU run, which the one GPU slot holds to one at a time beside a heavy run that uses no GPU.
       const heavies = heavySlots(settings.heavySlots);
-      const heavyAllowed = at.heavy.slice(0, gpu ? 1 : heavies.value);
+      // A file its writer stopped writing reads as one heavy slot, whatever it says; a run already going is never touched.
+      const slotsOld = heavyFile === undefined || settings.heavySlotsMaxAgeMs === undefined ? undefined : heavyStale(heavyFile, settings.heavySlotsMaxAgeMs);
+      // Said once while it stays stale for the same cause: its age, which grows at each poll, is no new cause.
+      if (sayStale(slotsOld?.replace(/[0-9]/gu, "") ?? "") && slotsOld !== undefined) {
+        io.err(`${settings.name}: ${escaped(String(heavyFile), PATH_SHOWN)} ${slotsOld}: read as one heavy slot\n`);
+      }
+      const heavyAllowed = at.heavy.slice(0, gpu || slotsOld !== undefined ? 1 : heavies.value);
       for (const bound of [most, least, room, count, heavies]) {
         if (bound.said !== undefined) {
           io.err(`${bound.said}\n`);

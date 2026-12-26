@@ -1084,7 +1084,7 @@ describe("run", () => {
     });
     expect(await run(["p", "x"], io)).toBe(143);
     // The lock's rules read the processes too: unread, the base applies, said once.
-    expect(fake.err).toStrictEqual(["kiln-gate: rule 1, line 27, cannot be read: ps could not start (ENOENT): the base settings apply", "kiln-gate: waiting, heavy (free memory ?% of at least 30% (it cannot be read: memory_pressure could not start (ENOENT)), free disk ? GiB of at least 12 (it cannot be read: df could not start (ENOENT)), load ? of at most 15 (it cannot be read: sysctl could not start (ENOENT); every run waits until it can, unless the load bound is off: load_ceiling = off in the settings, or KILN_LOAD_CEILING=off), lock held by: nobody)", "kiln-gate: ended by a signal while it waited; the command was not run"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: rule 1, line 28, cannot be read: ps could not start (ENOENT): the base settings apply", "kiln-gate: waiting, heavy (free memory ?% of at least 30% (it cannot be read: memory_pressure could not start (ENOENT)), free disk ? GiB of at least 12 (it cannot be read: df could not start (ENOENT)), load ? of at most 15 (it cannot be read: sysctl could not start (ENOENT); every run waits until it can, unless the load bound is off: load_ceiling = off in the settings, or KILN_LOAD_CEILING=off), lock held by: nobody)", "kiln-gate: ended by a signal while it waited; the command was not run"]);
     // Its waiting record says every unread reading's cause under its bound, its values null: one cause per absence.
     expect(logged(fake).filter((one) => one["event"] === "waiting").map((one) => [one["why"], one["free"], one["load"], one["kib"], one["unread"]])).toStrictEqual([
       ["free memory unread (memory_pressure could not start (ENOENT))", null, null, null, { memory: "memory_pressure could not start (ENOENT)", load: "sysctl could not start (ENOENT)", disk: "df could not start (ENOENT)" }],
@@ -3923,6 +3923,33 @@ function heldBy(fake: Machine, place: string, pid: number, declared?: string): v
   }
 }
 
+/** A fake machine whose run reads the heavy slots file beside its lock, which the settings give a most age of 180 s. */
+function slotted(): Machine {
+  const fake = machine();
+  fake.env["KILN_HEAVY_SLOTS_FILE"] = join(dirname(fake.lock), "heavyslots");
+  return fake;
+}
+
+/**
+ * Writes `text` into the heavy slots file of `fake`, changed `ageMs` before the fake machine's clock: the settings'
+ * most age is 180 s, so a file written at the clock counts.
+ */
+function slotsSay(fake: Machine, text: string, ageMs = 0): void {
+  const file = join(dirname(fake.lock), "heavyslots");
+  writeFileSync(file, text);
+  const at = (fake.io.now() - ageMs) / 1000;
+  utimesSync(file, at, at);
+}
+
+/** The invented project's settings without the heavy slots' most age, written in a directory of the test's own. */
+function noAgeSettings(): string {
+  const dir = mkdtempSync(join(tmpdir(), "lock-noage-"));
+  dirs.push(dir);
+  const file = join(dir, "kiln.settings");
+  writeFileSync(file, readFileSync(KILN_SETTINGS, "utf8").replace("heavy_slots_max_age = 180\n", "").replace("disturbers_file = kiln.disturbers\n", `disturbers_file = ${join(dirname(KILN_SETTINGS), "kiln.disturbers")}\n`));
+  return file;
+}
+
 /** What the first heavy run of the slot-2 tests declared: one core and 2 GiB, as the lock writes it. */
 const DECLARED_FIRST = '{"cores":1,"memoryMiB":2048}\n';
 
@@ -3941,9 +3968,9 @@ function secondHeavy(fake: Machine): unknown[] {
 
 describe("run, a second heavy slot", () => {
   it("takes the second heavy place while the lock is held, only when the heavy slots' file says 2", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, fake.lock, 7, DECLARED_FIRST);
-    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    slotsSay(fake, "2\n");
     let inside = false;
     const io: RunIo = {
       ...fake.io,
@@ -3961,10 +3988,10 @@ describe("run, a second heavy slot", () => {
 
   it("waits for the lock while the heavy slots' file is missing, says 1, or holds what is no count of heavy slots", async () => {
     for (const text of [undefined, "1", "3", "02"]) {
-      const fake = machine();
+      const fake = slotted();
       heldBy(fake, fake.lock, 7);
       if (text !== undefined) {
-        writeFileSync(join(dirname(fake.lock), "heavyslots"), `${text}\n`);
+        slotsSay(fake, `${text}\n`);
       }
       fake.steps.push(() => {
         rmSync(fake.lock, { recursive: true, force: true });
@@ -3977,9 +4004,9 @@ describe("run, a second heavy slot", () => {
   });
 
   it("never gives the second heavy place to a GPU run: it waits for the lock, whatever the file says", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, fake.lock, 7);
-    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    slotsSay(fake, "2\n");
     fake.steps.push(() => {
       rmSync(fake.lock, { recursive: true, force: true });
     });
@@ -3988,10 +4015,10 @@ describe("run, a second heavy slot", () => {
   });
 
   it("refuses a third heavy run: it waits while both heavy places are held, and takes the first one freed", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     heldBy(fake, `${fake.lock}.heavy.2`, 8);
-    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    slotsSay(fake, "2\n");
     fake.steps.push(() => {
       rmSync(`${fake.lock}.heavy.2`, { recursive: true, force: true });
     });
@@ -4001,9 +4028,9 @@ describe("run, a second heavy slot", () => {
 
   it("holds a measure back while the second heavy place is held, the lock free, whatever the file says now", async () => {
     for (const text of ["2", "1"]) {
-      const fake = machine();
+      const fake = slotted();
       heldBy(fake, `${fake.lock}.heavy.2`, 8);
-      writeFileSync(join(dirname(fake.lock), "heavyslots"), `${text}\n`);
+      slotsSay(fake, `${text}\n`);
       fake.steps.push(() => {
         rmSync(`${fake.lock}.heavy.2`, { recursive: true, force: true });
       });
@@ -4013,11 +4040,11 @@ describe("run, a second heavy slot", () => {
   });
 
   it("gives the second heavy place back when a measure entered the room as it took it", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     // Its start time beside its pid, so that the run reads the holder by identifying it.
     writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
-    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    slotsSay(fake, "2\n");
     fake.started.set(8, "s8");
     let once = true;
     // The lock's holder is read as the run reaps the lock, after its first look at the room and before it checks again holding the second place.
@@ -4047,9 +4074,9 @@ describe("run, a second heavy slot", () => {
       { args: ["--cores", "4", "--memory", "3277", "x"], first: DECLARED_FIRST, why: "3277 MiB declared, more than the 3276 MiB free above the memory floor" },
     ] as const;
     for (const { args, first, why } of cases) {
-      const fake = machine();
+      const fake = slotted();
       heldBy(fake, fake.lock, 7, first);
-      writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+      slotsSay(fake, "2\n");
       fake.steps.push(() => {
         rmSync(fake.lock, { recursive: true, force: true });
       });
@@ -4057,17 +4084,17 @@ describe("run, a second heavy slot", () => {
       expect([args, first, placesStarted(fake), waits(fake), secondHeavy(fake), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([args, first, [fake.lock], [refused(why)], [["admission", 50, why]], false]);
     }
     // The edge: exactly the cores free, and the most whole MiB above the floor, fit.
-    const edge = machine();
+    const edge = slotted();
     heldBy(edge, edge.lock, 7, DECLARED_FIRST);
-    writeFileSync(join(dirname(edge.lock), "heavyslots"), "2\n");
+    slotsSay(edge, "2\n");
     expect(await runs(edge, ["--cores", "7", "--memory", "3276", "x"])).toBe(0);
     expect([placesStarted(edge), secondHeavy(edge)]).toStrictEqual([[`${edge.lock}.heavy.2`], [["admission", 50, "fits"], ["start", 50, "fits"]]]);
   });
 
   it("refuses the second heavy place while the machine's cores and memory cannot be read, and asks for them only there", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, fake.lock, 7, DECLARED_FIRST);
-    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    slotsSay(fake, "2\n");
     fake.readings.size = undefined;
     fake.steps.push(() => {
       rmSync(fake.lock, { recursive: true, force: true });
@@ -4082,10 +4109,10 @@ describe("run, a second heavy slot", () => {
   });
 
   it("reads the free memory again once it made the second heavy place, and gives the place back when it cannot", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
-    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    slotsSay(fake, "2\n");
     let once = true;
     fake.onIdentify.set(7, () => {
       if (once) {
@@ -4103,11 +4130,11 @@ describe("run, a second heavy slot", () => {
   });
 
   it("reads the free memory again once it made the second heavy place, and gives the place back when it no longer fits", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     // Its start time beside its pid, so that the run reads the holder by identifying it as it reaps the lock.
     writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
-    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    slotsSay(fake, "2\n");
     let once = true;
     fake.onIdentify.set(7, () => {
       if (once) {
@@ -4123,8 +4150,76 @@ describe("run, a second heavy slot", () => {
     expect([placesStarted(fake), waits(fake)[0], secondHeavy(fake)[0], secondHeavy(fake)[1], existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], ["held", `the lock is held, and the second heavy place refused: ${why}`], ["admission", 50, "fits"], ["start", 31, why], false]);
   });
 
+  it("counts the heavy slots' file only while it is strictly younger than its most age, a stale or future one read as 1, said once", async () => {
+    const file = (fake: Machine): string => join(dirname(fake.lock), "heavyslots");
+    for (const [ageMs, why] of [
+      [179_999, undefined],
+      [180_000, "is 180 s old, not younger than 180 s"],
+      // A minute ahead, well past the fake clock's own steps; the pure rule holds the edge at one ms.
+      [-60_000, "is ahead of the clock"],
+    ] as const) {
+      const fake = slotted();
+      heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+      slotsSay(fake, "2\n", ageMs);
+      // Two polls held, then the lock freed: a stale file is said once however many polls read it.
+      fake.steps.push(
+        () => undefined,
+        () => {
+          rmSync(fake.lock, { recursive: true, force: true });
+        },
+      );
+      expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+      const said = fake.err.filter((line) => line.includes("heavy slot"));
+      expect([ageMs, placesStarted(fake), said]).toStrictEqual(why === undefined ? [ageMs, [`${fake.lock}.heavy.2`], []] : [ageMs, [fake.lock], [`kiln-gate: ${file(fake)} ${why}: read as one heavy slot`]]);
+    }
+  });
+
+  it("reads a heavy slots' file whose age cannot be read as stale, said once", async () => {
+    const fake = slotted();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    const closed = join(dirname(fake.lock), "closed");
+    mkdirSync(closed);
+    fake.env["KILN_HEAVY_SLOTS_FILE"] = join(closed, "heavyslots");
+    chmodSync(closed, 0o000);
+    fake.steps.push(() => {
+      chmodSync(closed, 0o700);
+      rmSync(fake.lock, { recursive: true, force: true });
+    });
+    try {
+      expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+    } finally {
+      chmodSync(closed, 0o700);
+    }
+    expect([placesStarted(fake), fake.err.filter((line) => line.includes("heavy slot"))]).toStrictEqual([[fake.lock], [`kiln-gate: ${join(closed, "heavyslots")} cannot be read (EACCES): read as one heavy slot`]]);
+  });
+
+  it("never stops or pauses a second heavy run whose file goes stale while it runs: only new admissions read the age", async () => {
+    const fake = slotted();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    slotsSay(fake, "2\n");
+    const io: RunIo = {
+      ...fake.io,
+      start: (command, rest, env, tool) => {
+        // The governor stopped writing: its file is a day old while the second heavy run's command runs.
+        slotsSay(fake, "2\n", 86_400_000);
+        const started = fake.io.start(command, rest, env, tool);
+        fake.end(0);
+        return started;
+      },
+    };
+    expect(await run(["p", ...FITTING, "x"], io)).toBe(0);
+    expect([placesStarted(fake), fake.commands.length, fake.err, events(fake)]).toStrictEqual([[`${fake.lock}.heavy.2`], 1, [], ["second-heavy", "second-heavy", "started", "ended"]]);
+  });
+
+  it("refuses a heavy slots' file the variable names where the settings give it no most age, before it queues", async () => {
+    const fake = machine(INERT_HOOKS, { file: noAgeSettings(), prefix: "KILN_", script: "kiln-gate.sh" });
+    fake.env["KILN_HEAVY_SLOTS_FILE"] = join(dirname(fake.lock), "heavyslots");
+    expect(await runs(fake, ["x"])).toBe(2);
+    expect([fake.err, fake.commands, existsSync(join(fake.state, "queue"))]).toStrictEqual([["error: kiln-gate: KILN_HEAVY_SLOTS_FILE is read only beside heavy_slots_max_age in the settings, so that a file its writer stopped writing goes stale (see: kiln-gate.sh --help)"], [], false]);
+  });
+
   it("refuses a call inside the second heavy place it holds", async () => {
-    const fake = machine();
+    const fake = slotted();
     heldBy(fake, `${fake.lock}.heavy.2`, 42);
     fake.env["KILN_HELD"] = `${fake.lock} 42`;
     expect(await runs(fake, ["x"])).toBe(2);

@@ -14,7 +14,10 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   their cores together at most the machine's less the light slots allowed now, its peak at most the free memory above
   the floor, read at admission and again once the place is made (a `second-heavy` record logs each verdict). A need
   left undeclared, or a size or free memory that cannot be read, keeps it shut. A third waits, and a measure waits
-  while either place is held. Any other text is said once and ignored.
+  while either place is held. Any other text is said once and ignored. The file needs `heavy_slots_max_age`: its 2
+  counts only while it is strictly younger than that, so one its writer stopped writing, one changed in the future
+  and one whose age cannot be read all read as 1, said once. Its text and its age are all the lock reads of it; a
+  second heavy run already going is never stopped or paused when the file goes stale.
 - `--cores <n>` (1 to 256) and `--memory <MiB>` (peak, 0 to 1048576), each at most once, or `<prefix>CORES` and
   `<prefix>MEMORY` where no flag is given: what a run declares it needs, written into its ticket's `declared` field,
   one core and no memory when nothing is declared, and into a file `declared` of each place the run holds, which

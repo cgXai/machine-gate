@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { declarationOf, machineSize, secondHeavyRefusal, type Fit } from "../src/lock/fit.ts";
+import { declarationOf, machineSize, secondHeavyRefusal, slotsStale, type Fit } from "../src/lock/fit.ts";
 
 /** 16 GiB in bytes: a machine whose quarter is exactly 4096 MiB, so that the memory edge is exact. */
 const SIXTEEN_GIB = 17_179_869_184;
@@ -58,5 +58,20 @@ describe("the machine's size", () => {
   it("refuses an output with a value missing, zero, written otherwise, or past what a number holds exactly", () => {
     const refused = [undefined, "", "10\n", "0\n1\n", "10\n0\n", "a\nb\n", "010\n1\n", "10\n1\n2\n", "10 17179869184\n", "10\n99999999999999999999\n", "\n10\n1\n", "10\r\n1\r\n"];
     expect(refused.filter((output) => machineSize(output) !== undefined)).toStrictEqual([]);
+  });
+});
+
+describe("the heavy slots file's age", () => {
+  it("counts the file only while it is strictly younger than its most age: equal is stale, one ms less is not", () => {
+    expect([slotsStale(1_000_000, 1_000_000, 180_000), slotsStale(1_000_000, 1_179_999, 180_000), slotsStale(1_000_000, 1_180_000, 180_000), slotsStale(1_000_000, 1_400_500, 180_000)]).toStrictEqual([
+      undefined,
+      undefined,
+      "is 180 s old, not younger than 180 s",
+      "is 400 s old, not younger than 180 s",
+    ]);
+  });
+
+  it("reads a file written in the future as stale, by one ms or by a clock jump", () => {
+    expect([slotsStale(1_000_001, 1_000_000, 180_000), slotsStale(9_000_000, 1_000_000, 180_000)]).toStrictEqual(["is ahead of the clock", "is ahead of the clock"]);
   });
 });

@@ -110,6 +110,8 @@ export interface Settings {
   readonly heavySlots: number;
   /** The file that overrides the heavy slots at each poll, if any. */
   readonly heavySlotsFile: string | undefined;
+  /** How old the heavy slots file may be before it reads as one heavy slot, in milliseconds; required with `heavySlotsFile`. */
+  readonly heavySlotsMaxAgeMs: number | undefined;
   /** The file naming the processes a measure waits on (`disturbers.ts`), if any; it must exist when given. */
   readonly disturbersFile: string | undefined;
   /** One more process a measure waits on, if any. */
@@ -281,6 +283,7 @@ export const KEYS = {
   light_slots_file: { field: "lightSlotsFile", modal: false, kind: "path", fallback: undefined, example: "~/.local/state/acme-gate/light-slots", basis: "none: no file" },
   heavy_slots: { field: "heavySlots", modal: false, kind: "heavy", fallback: "1", example: "2", basis: "our choice: one heavy run at a time; a second only on a quiet machine, by a file a governor writes" },
   heavy_slots_file: { field: "heavySlotsFile", modal: false, kind: "path", fallback: undefined, example: "~/.local/state/acme-gate/heavy-slots", basis: "none: no file" },
+  heavy_slots_max_age: { field: "heavySlotsMaxAgeMs", modal: false, kind: "age", fallback: undefined, example: "180", basis: "none: given with heavy_slots_file, which needs it" },
   disturbers_file: { field: "disturbersFile", modal: false, kind: "path", fallback: undefined, example: "~/.config/machine-gate/disturbers", basis: "none: no disturbers" },
   calm_process: { field: "calmProcess", modal: false, kind: "process", fallback: undefined, example: "Backup Agent", basis: "none: no calm process" },
   tolerate: { field: "tolerate", modal: true, kind: "names", fallback: undefined, example: "Media Player, Chat", basis: "none: no app tolerated" },
@@ -373,6 +376,7 @@ function settingsFrom(set: Texts, modes: ReadonlyMap<string, Mode> = new Map(), 
     lightSlotsFile: at("lightSlotsFile"),
     heavySlots: Number(sure("heavySlots")),
     heavySlotsFile: at("heavySlotsFile"),
+    heavySlotsMaxAgeMs: numberAt("heavySlotsMaxAgeMs", 1000),
     disturbersFile: at("disturbersFile"),
     calmProcess: at("calmProcess"),
     tolerate: at("tolerate"),
@@ -561,6 +565,11 @@ export function parseSettings(text: string, file: string, home: string | undefin
     if (line !== undefined && !baseGiven.has(other)) {
       return { error: refusal(file, line, `${one} is given without ${other}: both or neither`) };
     }
+  }
+  // The heavy slots file is its writer's word that a second heavy run fits now: one it stopped writing must go stale.
+  const heavyLine = baseGiven.get("heavy_slots_file");
+  if (heavyLine !== undefined && !baseGiven.has("heavy_slots_max_age")) {
+    return { error: refusal(file, heavyLine, "heavy_slots_file is given without heavy_slots_max_age: a file its writer stopped writing would never go stale") };
   }
   // A rule's mode is checked once every mode is read, so that the rules may come before the modes they name.
   const unknown = rules.find((rule) => !modes.has(rule.mode));

@@ -50,6 +50,7 @@ describe("the settings file's parser", () => {
       "light_slots_file = /f/slots",
       "heavy_slots = 2",
       "heavy_slots_file = /f/heavy",
+      "heavy_slots_max_age = 60",
       "disturbers_file = disturbers # x",
       "calm_process = calmapp",
       "tolerate = Some App,Other App ,  Third",
@@ -80,6 +81,7 @@ describe("the settings file's parser", () => {
       lightSlotsFile: "/f/slots",
       heavySlots: 2,
       heavySlotsFile: "/f/heavy",
+      heavySlotsMaxAgeMs: 60_000,
       disturbersFile: "/s/disturbers # x",
       calmProcess: "calmapp",
       tolerate: "Some App, Other App, Third",
@@ -119,7 +121,9 @@ describe("the settings file's parser", () => {
     const guards = ["lock", "heartbeat_file", "hold_heavy_file"];
     const keys = Object.entries(KEYS).filter(([key, entry]) => entry.kind === "path" && !guards.includes(key));
     for (const [key] of keys) {
-      expect([key, parseSettings(`${key} = ~/x\n`, "/s/lock.settings", undefined)]).toStrictEqual([key, { settings: defaults(undefined) }]);
+      // The heavy slots file is read beside its most age, which it needs.
+      const age = key === "heavy_slots_file" ? "heavy_slots_max_age = 180\n" : "";
+      expect([key, parseSettings(`${key} = ~/x\n${age}`, "/s/lock.settings", undefined)]).toStrictEqual([key, { settings: { ...defaults(undefined), ...(age === "" ? {} : { heavySlotsMaxAgeMs: 180_000 }) } }]);
     }
     expect(keys.map(([key]) => key)).toStrictEqual(["state_dir", "memory_floor_file", "load_ceiling_file", "disk_floor_file", "light_slots_file", "heavy_slots_file", "disturbers_file", "priorities_file"]);
     expect([parseSettings("lock = ~/x\n", "/s/lock.settings", undefined), parseSettings("heartbeat_max_age = 1\nheartbeat_file = ~/x\n", "/s/lock.settings", undefined), parseSettings("hold_heavy_file = ~/x\n", "/s/lock.settings", undefined)]).toStrictEqual([
@@ -280,8 +284,9 @@ describe("the settings file's parser", () => {
 
   it("names every key once, its example accepted and setting its one field, apart from the default", () => {
     const base = new Map(Object.entries(defaults("/h")));
-    // The heartbeat's two keys are given together or not at all: each is read beside the other's example.
-    const partners: Readonly<Record<string, "heartbeat_file" | "heartbeat_max_age">> = { heartbeat_file: "heartbeat_max_age", heartbeat_max_age: "heartbeat_file" };
+    // The heartbeat's two keys are given together or not at all, and the heavy slots file needs its most age: each is
+    // read beside the other's example.
+    const partners: Readonly<Record<string, "heartbeat_file" | "heartbeat_max_age" | "heavy_slots_max_age">> = { heartbeat_file: "heartbeat_max_age", heartbeat_max_age: "heartbeat_file", heavy_slots_file: "heavy_slots_max_age" };
     const fields = Object.entries(KEYS).map(([key, entry]) => {
       const partner = partners[key];
       const result = parsed(`${key} = ${entry.example}\n${partner === undefined ? "" : `${partner} = ${KEYS[partner].example}\n`}`);
@@ -315,6 +320,7 @@ describe("the settings file's defaults and place", () => {
       lightSlotsFile: undefined,
       heavySlots: 1,
       heavySlotsFile: undefined,
+      heavySlotsMaxAgeMs: undefined,
       disturbersFile: undefined,
       calmProcess: undefined,
       tolerate: undefined,
@@ -517,7 +523,7 @@ describe("the settings' documented schema", () => {
 
   it("gives every default its basis, a source, our choice or an estimate to check, and every key without one its meaning", () => {
     const unsaid = Object.entries(KEYS).filter(([, entry]) => !(entry.fallback === undefined ? /^none: ./u : /^(?:our choice: |estimate, to check: |the tool's name)/u).test(entry.basis));
-    expect([Object.keys(KEYS).length, unsaid]).toStrictEqual([27, []]);
+    expect([Object.keys(KEYS).length, unsaid]).toStrictEqual([28, []]);
   });
 
   it("lists in the README every refusal of the disturbers file, written from the one reason table", () => {
@@ -638,6 +644,7 @@ describe("an invented project's settings file", () => {
         lightSlotsFile: undefined,
         heavySlots: 1,
         heavySlotsFile: undefined,
+        heavySlotsMaxAgeMs: undefined,
         disturbersFile: join(dir, "orchard.disturbers"),
         calmProcess: "Lantern Daemon",
         tolerate: undefined,
@@ -1167,6 +1174,15 @@ describe("the policy's keys", () => {
     ]);
   });
 
+  it("refuses the heavy slots' file without its most age, so that a file its writer stopped writing goes stale, and reads the age alone", () => {
+    expect([parsed("# x\nheavy_slots_file = /h\n"), parsed("heavy_slots_max_age = 180\n")]).toStrictEqual([
+      refused(2, "heavy_slots_file is given without heavy_slots_max_age: a file its writer stopped writing would never go stale"),
+      { ...defaults("/h"), heavySlotsMaxAgeMs: 180_000 },
+    ]);
+    const both = parsed("heavy_slots_file = /h\nheavy_slots_max_age = 86400\n");
+    expect(typeof both === "string" ? both : [both.heavySlotsFile, both.heavySlotsMaxAgeMs]).toStrictEqual(["/h", 86_400_000]);
+  });
+
   it("are no key a mode may set", () => {
     for (const key of ["priorities_file", "urgent_floor", "heartbeat_file", "heartbeat_max_age", "stale_floor", "hold_heavy_file"]) {
       expect([key, parsed(`[mode a]\n${key} = 1\n`)]).toStrictEqual([key, refused(2, `${key} cannot be set by a mode, only above the first [mode <name>] line`)]);
@@ -1241,6 +1257,7 @@ const FOUNDRY_READ: Settings = {
   lightSlotsFile: "/tmp/foundry-run.lightslots",
   heavySlots: 1,
   heavySlotsFile: undefined,
+  heavySlotsMaxAgeMs: undefined,
   disturbersFile: "/s/disturbers",
   calmProcess: undefined,
   tolerate: undefined,
