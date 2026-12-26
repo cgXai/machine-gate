@@ -1076,14 +1076,16 @@ describe("a second invented project's rules", () => {
 });
 
 describe("the home", () => {
-  it("is the user database's entry's, an empty one or none read as no home", () => {
+  it("is the user database's entry's, an empty one, a relative one or none read as no home", () => {
     expect([
       passwdHome(() => ({ homedir: "/home/grower" })),
       passwdHome(() => ({ homedir: "" })),
+      passwdHome(() => ({ homedir: "home/grower" })),
+      passwdHome(() => ({ homedir: "./grower" })),
       passwdHome(() => {
         throw new Error("ENOENT: no such file or directory, uv_os_get_passwd");
       }),
-    ]).toStrictEqual(["/home/grower", undefined, undefined]);
+    ]).toStrictEqual(["/home/grower", undefined, undefined, undefined, undefined]);
   });
 });
 

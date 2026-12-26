@@ -43,7 +43,7 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   every user can write (`/tmp`), where another user could hold or forge it; a disturber named as the lock's own
   process, which every run carries, so that a measure would wait on itself for ever; a poll under a tenth of a second
   or a reading's timeout under a second. The home the defaults sit under is read from the user database, never from
-  `HOME`.
+  `HOME`, and a relative or empty one is read as none.
 - A settings file with modes and rules, its every key checked at load, and an event log appended per run, readable
   by its owner alone (mode 0600) whichever write makes it first.
 - A store whose mutex is written aside and renamed into place, never flushed to the disk: a flush (on macOS, the whole

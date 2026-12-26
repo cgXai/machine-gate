@@ -578,13 +578,14 @@ export const readSettingsFile: ReadSettings = (file) => {
 
 /**
  * This user's home as the system's user database gives it through `read` (Node's `userInfo`, which reads it, where
- * `homedir()` would read `$HOME`): `undefined` when it gives an empty one or none at all (a user with no entry, which
- * `userInfo` throws for), so that every `~/` path is then unset and a lock under `~/` refused.
+ * `homedir()` would read `$HOME`): `undefined` when it gives an empty one, a relative one or none at all (a user with
+ * no entry, which `userInfo` throws for), so that every `~/` path is then unset and a lock under `~/` refused, and a
+ * home the run is given is always absolute.
  */
 export function passwdHome(read: () => { readonly homedir: string }): string | undefined {
   try {
     const { homedir } = read();
-    return homedir === "" ? undefined : homedir;
+    return isAbsolute(homedir) ? homedir : undefined;
   } catch {
     return undefined;
   }
