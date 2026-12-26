@@ -17,3 +17,6 @@ src/lock/places.ts:224:44 Survived BooleanLiteral
 # Reachable only by a read that returns fewer bytes than asked, which the real file system does not give for a small
 # regular file and no seam of the tests stages yet.
 src/lock/places.ts:86:12 Survived EqualityOperator
+#
+# Order that depends on the file system: every caller sorts the files again.
+gates/pack.ts:50:10 Survived MethodExpression
