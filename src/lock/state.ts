@@ -105,6 +105,13 @@ export class StateError extends Error {
 /** The run classes, to check a parsed class against. */
 const CLASSES: readonly RunClass[] = ["light", "heavy", "measure"];
 
+/**
+ * What every ticket file declares its run needs, in the queue's shared format: one core, no memory, no time. The format
+ * holds the field for runs that declare their needs, which a reader of the format may require; this version declares
+ * none and its admission does not read the field, so a ticket read back leaves it out.
+ */
+const DECLARED = { cores: 1, memoryMiB: 0, minutes: 0 } as const;
+
 /** An id is a file name: letters, digits, `.`, `_` and `-`, at most 128, never `.` or `..`. */
 export function validId(id: string): boolean {
   return /^[A-Za-z0-9._-]{1,128}$/u.test(id) && id !== "." && id !== "..";
@@ -353,7 +360,7 @@ export function directoryState(root: string, now: () => number, mutexMs: number,
   function edit(): Edit {
     return {
       enqueue: (ticket) => {
-        write(fileOf(queueDir, ticket.id), ticket);
+        write(fileOf(queueDir, ticket.id), { ...ticket, declared: DECLARED });
       },
       release: (id) => {
         rmSync(fileOf(queueDir, id), { force: true });

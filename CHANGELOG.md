@@ -17,6 +17,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   floors' files as usual), logged once as `stale`; and
   `hold_heavy_file`, absolute path prefixes outside which a heavy run waits out of the queue (wait kind `held`),
   logged once per turn as `held` and `rejoined`, its arrival kept, a missing or malformed list holding every heavy run.
+- Each ticket file of the queue declares what its run needs, `declared`: one core, no memory, no time, for a reader
+  of the queue that requires the field; this version's admission does not read it.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

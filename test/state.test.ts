@@ -139,6 +139,22 @@ describe("parseTicket", () => {
 });
 
 describe("directoryState", () => {
+  it("writes each ticket with the declaration of the shared format: one core, no memory, no time", () => {
+    const dir = root();
+    directoryState(dir, () => 0, 1000).change((_snapshot, edit) => {
+      edit.enqueue({ ...ticket("t1"), first: "g1", gpu: true });
+    });
+    const written: unknown = JSON.parse(readFileSync(join(dir, "queue", "t1.json"), "utf8"));
+    expect(written).toStrictEqual({ ...ticket("t1"), first: "g1", gpu: true, declared: { cores: 1, memoryMiB: 0, minutes: 0 } });
+  });
+
+  it("reads a ticket that declares other needs as the same ticket, the declaration left out", () => {
+    const dir = root();
+    mkdirSync(join(dir, "queue"));
+    writeFileSync(join(dir, "queue", "t1.json"), JSON.stringify({ ...ticket("t1"), declared: { cores: 4, memoryMiB: 2048, minutes: 30 } }));
+    expect(directoryState(dir, () => 0, 1000).queued()).toStrictEqual([ticket("t1")]);
+  });
+
   it("reads the queue without its mutex, a held one included, in the order of its files, leaving out a file that does not parse", () => {
     const dir = root();
     const state = directoryState(dir, () => 0, 1000);
