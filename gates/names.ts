@@ -16,17 +16,18 @@ const OPTION = /(?<![\w-])(--[a-z][a-z-]*[a-z])(?![\w-])/gu;
 
 /** The text of every comment of `text`, the source of `file`. */
 export function commentTexts(file: string, text: string): readonly string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, undefined, ts.ScriptKind.TS);
   return commentsOf(source).map((range) => text.slice(range.pos, range.end));
 }
 
 /** The modules and the options the comments of `text` name, each once, in their order. */
 export function namedIn(file: string, text: string): { readonly modules: readonly string[]; readonly options: readonly string[] } {
-  const comments = commentTexts(file, text).join("\n");
+  const comments = commentTexts(file, text);
   return {
-    // Each pattern's match is its name whole: its lookarounds take no character.
-    modules: [...new Set([...comments.matchAll(MODULE)].map((found) => found[0]))],
-    options: [...new Set([...comments.matchAll(OPTION)].map((found) => found[0]))],
+    // Matched in each comment apart, so that no match spans two; each pattern's match is its name whole: its
+    // lookarounds take no character.
+    modules: [...new Set(comments.flatMap((comment) => [...comment.matchAll(MODULE)].map((found) => found[0])))],
+    options: [...new Set(comments.flatMap((comment) => [...comment.matchAll(OPTION)].map((found) => found[0])))],
   };
 }
 
@@ -35,7 +36,7 @@ export function namedIn(file: string, text: string): { readonly modules: readonl
  * its dynamic imports of a string.
  */
 export function specifiersOf(file: string, text: string): readonly string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, undefined, ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -70,7 +71,7 @@ export function unnamedProblems(texts: ReadonlyMap<string, string>, modules: rea
 
 /** The names `text`, the source of `file`, exports by a declaration: functions, classes, constants, types and interfaces. */
 export function exportsOf(file: string, text: string): readonly string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, undefined, ts.ScriptKind.TS);
   const names: string[] = [];
   for (const statement of source.statements) {
     const exported = ts.canHaveModifiers(statement) && (ts.getModifiers(statement) ?? []).some((one) => one.kind === ts.SyntaxKind.ExportKeyword);
@@ -88,7 +89,7 @@ export function exportsOf(file: string, text: string): readonly string[] {
 
 /** How often each identifier stands in `text`, the source of `file`, outside its comments and strings. */
 export function identifiersOf(file: string, text: string): readonly string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, undefined, ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node)) {

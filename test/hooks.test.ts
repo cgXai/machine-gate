@@ -48,8 +48,8 @@ describe("the run's imports", () => {
 });
 
 describe("a run given no hooks", () => {
-  it("is given none by default", () => {
-    expect(INERT_HOOKS).toStrictEqual({});
+  it("is given none by default, and no shared directory", () => {
+    expect(INERT_HOOKS).toStrictEqual({ sharedParents: [] });
   });
 
   it("never sweeps, however low the disk, records no target and reads no binary's debug map", async () => {
@@ -152,6 +152,7 @@ describe("the sweep hook's type", () => {
     writeFileSync(join(roots[0] ?? "", "entry"), "");
     const reports: string[] = [];
     const stub: Hooks = {
+      sharedParents: [],
       sweep: (context) => ({
         record: () => undefined,
         ifLow: (kib) => {
@@ -182,11 +183,11 @@ describe("a run given each hook, a fake", () => {
   it("hands its own command the whole line after the script and exits with its code, says its form among the flags, and prints its usage line", async () => {
     const calls: (readonly string[])[] = [];
     const keep: KeepHook = { form: (script) => ({ why: "--keep comes alone", help: [script, "--keep", "--help"] }), run: (args) => { calls.push(args); return Promise.resolve(3); } };
-    const fake = machine({ keep });
+    const fake = machine({ sharedParents: [], keep });
     expect([await runs(fake, ["--keep", "add", "/x"]), calls, fake.commands]).toStrictEqual([3, [["--keep", "add", "/x"]], []]);
-    const among = machine({ keep });
+    const among = machine({ sharedParents: [], keep });
     expect([await runs(among, ["--light", "--keep", "add"]), among.err]).toStrictEqual([2, ["error: kiln-gate: --keep comes alone (see: kiln-gate.sh --keep --help)"]]);
-    const help = machine({ keep });
+    const help = machine({ sharedParents: [], keep });
     expect(await runs(help, ["--help"])).toBe(0);
     expect(help.out.join("").split("\n").filter((line) => line.includes("--keep"))).toStrictEqual(["       kiln-gate.sh --keep ...   (see: kiln-gate.sh --keep --help)"]);
   });
@@ -199,24 +200,24 @@ describe("a run given each hook, a fake", () => {
       claim: (id, _snapshot, _edit, claimant) => { claims.push(`${id} ${claimant.ticket === "" ? "" : "ticket"}`); return answer; },
       drop: () => { drops += 1; },
     });
-    const granted = machine({ grants: grants(undefined) });
+    const granted = machine({ sharedParents: [], grants: grants(undefined) });
     expect([await runs(granted, ["--heavy", "--first", "t-1", "x"]), granted.commands.map((one) => one.command), claims, drops > 0]).toStrictEqual([0, [["x"]], ["t-1 ticket"], true]);
-    const refused = machine({ grants: grants("no such turn") });
+    const refused = machine({ sharedParents: [], grants: grants("no such turn") });
     expect([await runs(refused, ["--heavy", "--first", "t-2", "x"]), refused.err, refused.commands]).toStrictEqual([2, ["error: kiln-gate: no such turn; the command was not run (see: kiln-turns help)"], []]);
-    const help = machine({ grants: grants(undefined) });
+    const help = machine({ sharedParents: [], grants: grants(undefined) });
     expect(await runs(help, ["--help"])).toBe(0);
     expect(help.out.join("").split("\n").filter((line) => line.includes("--first"))).toStrictEqual(["       kiln-gate.sh --heavy --first <grant> [--gpu] [--] <command> [<argument>...]   (see: kiln-turns help)"]);
   });
 
   it("ranks a run by the priority its hook charges it, ahead of a run queued earlier, and logs a run it charges nothing", async () => {
     const priorities = (charged: boolean): Priorities => ({ said: undefined, charge: (session) => (charged && session === "mine" ? { prefix: "/mine", priority: 5 } : undefined) });
-    const fake = machine({ priorities: () => priorities(true) });
+    const fake = machine({ sharedParents: [], priorities: () => priorities(true) });
     fake.started.set(55, "start 55");
     fake.env["KILN_SESSION"] = "mine";
     queued(fake, foreign("earlier", 55, "heavy"));
     expect(await runs(fake, ["x"])).toBe(0);
     expect([waits(fake), events(fake)]).toStrictEqual([[], ["started", "ended"]]);
-    const none = machine({ priorities: () => priorities(false) });
+    const none = machine({ sharedParents: [], priorities: () => priorities(false) });
     expect(await runs(none, ["x"])).toBe(0);
     expect(events(none)).toStrictEqual(["no priority for this checkout: the lowest", "started", "ended"]);
   });

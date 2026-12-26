@@ -19,10 +19,10 @@ export function wakeOf(promise: Promise<unknown>): Wake {
   const listeners = new Set<() => void>();
   const wakeAll = (): void => {
     woken = true;
+    // The set is left as it is: a promise settles once, so no listener in it is called again.
     for (const listener of listeners) {
       listener();
     }
-    listeners.clear();
   };
   promise.then(wakeAll, wakeAll);
   return {

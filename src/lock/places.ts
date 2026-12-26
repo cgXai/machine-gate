@@ -82,8 +82,13 @@ export function fileText(file: string): FileText {
     // One byte past the most, so that a file that holds more is told apart from one that holds exactly the most.
     const buffer = Buffer.alloc(MOST_BYTES + 1);
     let length = 0;
-    for (let got = -1; got !== 0 && length <= MOST_BYTES; length += got) {
-      got = readSync(fd, buffer, length, buffer.length - length, null);
+    // Read until the end of the file (a read of 0 bytes) or one byte past the most, with no start value to stand for a read.
+    while (length <= MOST_BYTES) {
+      const got = readSync(fd, buffer, length, buffer.length - length, null);
+      if (got === 0) {
+        break;
+      }
+      length += got;
     }
     return length > MOST_BYTES ? { kind: "refused", why: `holds more than ${String(MOST_BYTES)} bytes` } : { kind: "text", text: new TextDecoder().decode(buffer.subarray(0, length)) };
   } finally {

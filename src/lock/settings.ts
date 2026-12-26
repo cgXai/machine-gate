@@ -31,7 +31,7 @@ import { READ_TIMEOUT_MS } from "./query.ts";
 import { absent } from "./places.ts";
 import { PRIORITY_RANGE, priorityOf } from "./policy-files.ts";
 import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING } from "./readings.ts";
-import { hundredthsOf, milliseconds, percent } from "./quantities.ts";
+import { hundredthsOf, milliseconds, percent, wholeAndFraction } from "./quantities.ts";
 import { ruleOf, type Rule } from "./rules.ts";
 
 /** The prefix of the environment variables when the settings name none. */
@@ -155,7 +155,7 @@ type Texts = ReadonlyMap<string, string | undefined>;
  * product (`1.005 * 1000` is 1004.999…), so that every duration the lock hands a timer or a spawn is whole.
  */
 export function millisecondsOf(value: string): number {
-  const [whole = "", fraction = ""] = value.split(".");
+  const { whole, fraction } = wholeAndFraction(value);
   return Number(whole) * 1000 + Number(fraction.padEnd(3, "0"));
 }
 

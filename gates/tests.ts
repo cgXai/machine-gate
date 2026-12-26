@@ -41,8 +41,10 @@ export function strayTests(files: ReadonlyMap<string, string>): string[] {
   // A program a suite runs is reached as a test is, its own imports with it: `node`, then its path, bare or under the
   // suite's own folder (zsh's `${0:A:h}/`), quoted or not, ending the word.
   const suites = [...files].filter(([path]) => path.endsWith(".sh")).map(([, text]) => text);
+  // Stryker disable next-line StringLiteral: without m, the \s beside each anchor matches the line break ^ or $ would meet; without u, no escape of the pattern reads otherwise, and a lone surrogate at the end fails in both; equivalent.
+  const flags = "mu";
   for (const path of files.keys()) {
-    const run = new RegExp(`(?:^|\\s)node\\s+"?(?:\\$\\{0:A:h\\}/)?${path.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}"?(?=\\s|$)`, "mu");
+    const run = new RegExp(`(?:^|\\s)node\\s+"?(?:\\$\\{0:A:h\\}/)?${path.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}"?(?=\\s|$)`, flags);
     if (path.startsWith("test/") && suites.some((text) => run.test(text))) {
       walk(path);
     }

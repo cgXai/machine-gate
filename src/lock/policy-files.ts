@@ -53,7 +53,8 @@ export function parsePriorities(text: string, file: string): { readonly map: Rea
   let line = 1;
   /** Steps over the blanks at `at`, counting the lines they end. */
   const skip = (): void => {
-    while (at < text.length && BLANK.test(text.charAt(at))) {
+    // Past the end, `charAt` gives the empty string, which `BLANK` never matches: the end bounds the loop.
+    while (BLANK.test(text.charAt(at))) {
       line += text.charAt(at) === "\n" ? 1 : 0;
       at += 1;
     }

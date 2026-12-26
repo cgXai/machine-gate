@@ -46,7 +46,7 @@ describe("a run given a grant's hook", () => {
     ];
     for (const [args, variable, line] of cases) {
       const asked: string[] = [];
-      const { fake, code } = await given({ grants: grantsOf({}, asked) }, args, variable);
+      const { fake, code } = await given({ sharedParents: [], grants: grantsOf({}, asked) }, args, variable);
       expect([args, code, fake.err, fake.commands, asked]).toStrictEqual([args, 2, [line], [], []]);
     }
   });
@@ -54,8 +54,8 @@ describe("a run given a grant's hook", () => {
   it("runs the command once the hook grants the id, and refuses it with the hook's reason, exit 2, the command not run", async () => {
     const asked: string[] = [];
     const grants = grantsOf({ "g-no": "the grant g-no is spent" }, asked);
-    const granted = await given({ grants }, ["--heavy", "--first", "g-yes", "x"]);
-    const refused = await given({ grants }, ["--heavy", "--first", "g-no", "x"]);
+    const granted = await given({ sharedParents: [], grants }, ["--heavy", "--first", "g-yes", "x"]);
+    const refused = await given({ sharedParents: [], grants }, ["--heavy", "--first", "g-no", "x"]);
     expect([granted.code, granted.fake.commands.map((started) => started.command), refused.code, refused.fake.err, refused.fake.commands, asked]).toStrictEqual([
       0,
       [["x"]],
@@ -68,7 +68,7 @@ describe("a run given a grant's hook", () => {
 
   it("refuses the turn when the store stays busy through BUSY_MS of retries of the claim, exit 2, the hook never asked and the command not run", async () => {
     const asked: string[] = [];
-    const fake = machine({ grants: grantsOf({}, asked) });
+    const fake = machine({ sharedParents: [], grants: grantsOf({}, asked) });
     // Another holder keeps the mutex from the start, its time set again at each pause, within the mutex's span.
     const hold = (): void => {
       mkdirSync(join(fake.state, "mutex"), { recursive: true });
@@ -88,7 +88,7 @@ describe("a run given a grant's hook", () => {
 
   it("ends at a signal that comes while the claim waits for a busy store, with its code, the command not run", async () => {
     const asked: string[] = [];
-    const fake = machine({ grants: grantsOf({}, asked) });
+    const fake = machine({ sharedParents: [], grants: grantsOf({}, asked) });
     const hold = (): void => {
       mkdirSync(join(fake.state, "mutex"), { recursive: true });
       writeFileSync(join(fake.state, "mutex", "expires"), `${String(fake.io.now() + MUTEX_MS / 2)} other`);
@@ -112,6 +112,7 @@ describe("a run given a grant's hook", () => {
     const drops: unknown[] = [];
     const firsts: unknown[] = [];
     const fake = machine({
+      sharedParents: [],
       grants: {
         help: GRANT_HELP,
         claim: (_id, _snapshot, _edit, context) => {
@@ -136,7 +137,7 @@ describe("a run given a grant's hook", () => {
 
   it("asks the hook once the store's mutex is free, pausing while another holds it", async () => {
     const asked: string[] = [];
-    const fake = machine({ grants: grantsOf({}, asked) });
+    const fake = machine({ sharedParents: [], grants: grantsOf({}, asked) });
     mkdirSync(join(fake.state, "mutex"), { recursive: true });
     writeFileSync(join(fake.state, "mutex", "expires"), `${String(START + MUTEX_MS)} other`);
     fake.steps.push(() => {
@@ -151,6 +152,7 @@ describe("a run given a keep file's hook", () => {
   it("hands --keep and the words after it to the hook, with the store's directory and the settings, and exits with its code", async () => {
     const calls: unknown[] = [];
     const fake = machine({
+      sharedParents: [],
       keep: {
         form: () => ({ why: "--keep form", help: ["k"] }),
         run: async (args, script, _io, place) => {
@@ -166,6 +168,7 @@ describe("a run given a keep file's hook", () => {
   it("leaves a run that does not open with --keep to the lock, the hook not asked", async () => {
     const calls: unknown[] = [];
     const fake = machine({
+      sharedParents: [],
       keep: {
         form: () => ({ why: "--keep form", help: ["k"] }),
         run: async (args) => {
@@ -184,7 +187,7 @@ describe("a run given a priorities' hook", () => {
   const prioritiesOf = (said: string | undefined): Priorities => ({ said, charge: (session) => (session === "other" ? { prefix: "other", priority: 5 } : undefined) });
 
   it("lets a waiting run of higher priority go first, logs its own run as of the lowest, and says the hook's flaw once", async () => {
-    const fake = machine({ priorities: () => prioritiesOf("the priorities file is not JSON") });
+    const fake = machine({ sharedParents: [], priorities: () => prioritiesOf("the priorities file is not JSON") });
     fake.started.set(55, "start 55");
     // Queued after this run, so that only its priority puts it ahead.
     queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1 }));
@@ -200,7 +203,7 @@ describe("a run given a priorities' hook", () => {
 
   it("says the hook's flaw once while it stays, and nothing more once it is gone", async () => {
     const flaws = ["the priorities file is not JSON", "the priorities file is not JSON", undefined, undefined];
-    const fake = machine({ priorities: () => prioritiesOf(flaws.shift()) });
+    const fake = machine({ sharedParents: [], priorities: () => prioritiesOf(flaws.shift()) });
     fake.started.set(55, "start 55");
     queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1 }));
     fake.steps.push(() => undefined);
@@ -213,7 +216,7 @@ describe("a run given a priorities' hook", () => {
   });
 
   it("logs nothing of the lowest for a run its priorities charge", async () => {
-    const fake = machine({ priorities: () => prioritiesOf(undefined) });
+    const fake = machine({ sharedParents: [], priorities: () => prioritiesOf(undefined) });
     const { env } = fake;
     env["KILN_SESSION"] = "other";
     expect(await runs(fake, ["x"])).toBe(0);
@@ -235,6 +238,7 @@ describe("a run given a sweep", () => {
     // The sweep's `record` is called once a place is taken: a run that went on to the slots would call it.
     let records = 0;
     const fake = machine({
+      sharedParents: [],
       sweep: () => ({
         record: () => {
           records += 1;
@@ -253,6 +257,7 @@ describe("a run given a sweep", () => {
   it("records the sweep's start once, before the run waits", async () => {
     let records = 0;
     const fake = machine({
+      sharedParents: [],
       sweep: () => ({
         record: () => {
           records += 1;

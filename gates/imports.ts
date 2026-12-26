@@ -13,7 +13,7 @@ import ts from "typescript";
  * re-exports, type-only ones included, and its dynamic imports of a string literal.
  */
 export function specifiers(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -57,7 +57,7 @@ export function closure(root: string, entry: string): string[] {
  * rename is refused, never read as a type that names nothing.
  */
 export function hookImports(text: string, file: string, owner: string, member: string, banned: readonly string[]): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
   const imported = new Map<string, string>();
   const declared = new Map<string, ts.Node>();
   for (const statement of source.statements) {

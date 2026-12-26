@@ -26,8 +26,11 @@ export interface Disable {
   readonly reason: string;
 }
 
-/** The one accepted form: a line comment naming its mutators, then a colon and a reason. */
-const ACCEPTED = /^\/\/ Stryker disable next-line ([A-Z][A-Za-z]*(?:,[A-Z][A-Za-z]*)*): (\S.*)$/u;
+/**
+ * The one accepted form: a line comment naming its mutators, then a colon and a reason. Its reason runs to the end of
+ * the comment with no end anchor: a line comment holds no line break, so `.*` takes the whole of the rest.
+ */
+const ACCEPTED = /^\/\/ Stryker disable next-line ([A-Z][A-Za-z]*(?:,[A-Z][A-Za-z]*)*): (\S.*)/u;
 
 /** A comment holding a directive of Stryker (a disable or a restore) or of a coverage tool (an ignore), in any case. */
 const NAMES_A_BYPASS = /stryker\s+(?:disable|restore)|\b(?:v8|c8|istanbul)\s+ignore/iu;
@@ -54,7 +57,7 @@ export function commentsOf(source: ts.SourceFile): readonly ts.CommentRange[] {
 
 /** The comments of `text`, the source of `file`, that turn a proof off, each in its accepted form or refused. */
 export function disablesOf(file: string, text: string): readonly Disable[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, undefined, ts.ScriptKind.TS);
   const found: Disable[] = [];
   for (const range of commentsOf(source)) {
     const comment = text.slice(range.pos, range.end);
@@ -62,7 +65,8 @@ export function disablesOf(file: string, text: string): readonly Disable[] {
       continue;
     }
     const line = source.getLineAndCharacterOfPosition(range.pos).line + 1;
-    const accepted = range.kind === ts.SyntaxKind.SingleLineCommentTrivia && ACCEPTED.test(comment);
+    // `ACCEPTED` opens with `//`, which a block comment never does: it alone tells the line comment apart.
+    const accepted = ACCEPTED.test(comment);
     // The accepted form's mutators and reason, as `ACCEPTED` reads them, rewritten out of the comment.
     found.push(accepted ? { file, line, mutators: comment.replace(ACCEPTED, "$1"), reason: comment.replace(ACCEPTED, "$2") } : { file, line, mutators: undefined, reason: comment });
   }
@@ -110,9 +114,10 @@ function keyOf(one: { readonly file: string; readonly mutators: string; readonly
  */
 export function problemsOf(found: readonly Disable[], equivalent: readonly Entry[], bypasses: readonly Entry[]): readonly string[] {
   const problems: string[] = [];
-  const listed = new Map<string, number>();
+  // Each key's entry kept with its count, so that a problem names the entry itself, never the key split back.
+  const listed = new Map<string, { readonly entry: Entry; readonly count: number }>();
   for (const entry of [...equivalent, ...bypasses].filter((one) => one.mutators !== "*")) {
-    listed.set(keyOf(entry), (listed.get(keyOf(entry)) ?? 0) + 1);
+    listed.set(keyOf(entry), { entry, count: (listed.get(keyOf(entry))?.count ?? 0) + 1 });
   }
   const answered = new Map<string, number>();
   for (const one of found) {
@@ -126,10 +131,9 @@ export function problemsOf(found: readonly Disable[], equivalent: readonly Entry
       problems.push(`${one.file}:${String(one.line)}: ${one.mutators} is listed in no register`);
     }
   }
-  for (const [key, count] of listed) {
-    const [file = "", mutators = ""] = key.split("\t");
+  for (const [key, { entry, count }] of listed) {
     if (count > (answered.get(key) ?? 0)) {
-      problems.push(`${file}: ${mutators}: ${count > 1 ? "listed more often than the tree holds it" : "listed, but no comment of the tree says it"}`);
+      problems.push(`${entry.file}: ${entry.mutators}: ${count > 1 ? "listed more often than the tree holds it" : "listed, but no comment of the tree says it"}`);
     }
   }
   return problems;

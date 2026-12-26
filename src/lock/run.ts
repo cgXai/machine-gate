@@ -35,7 +35,8 @@
  * sweep at each poll, a command of its own, a turn claimed ahead of the queue, and the priorities a waiting run is
  * ranked by. They are an extension point outside the package's versioning while it is before 1.0. Given none
  * (`INERT_HOOKS`), as the package's entry runs it, the run is inert in each: nothing swept, no option added, no turn
- * claimed nor dropped, every run of equal priority; and this module reads no module of a policy.
+ * claimed nor dropped, every run of equal priority, no sticky directory shared; and this module reads no module of a
+ * policy.
  *
  * Every variable the run reads is named by the settings' prefix and its name in `settings.ts`'s `VARIABLES` (`POLL`,
  * `CLASS`, …), and every threshold and path comes from the settings file (`settings.ts`), which the entry names.
@@ -47,7 +48,7 @@
 import { escaped, wordsOf } from "../escaped.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ordered, type Policy, type RunClass, type Ticket } from "./admission.ts";
 import { livesBy, type Child, type Reading } from "./child.ts";
 import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
@@ -305,7 +306,8 @@ export interface Priorities {
 
 /**
  * A machine's policy, apart from the lock's mechanism, given by an embedder: an extension point, outside the package's
- * versioning while it is before 1.0. Each hook is absent in `INERT_HOOKS`, and the run is then inert in it. Without
+ * versioning while it is before 1.0. Each optional hook is absent in `INERT_HOOKS`, and the run is then inert in it;
+ * the shared directories, always given, are none there. Without
  * `sweep`, no sweep runs and nothing is recorded for one; without `keep` or `grants`, the option each adds is unknown
  * and nothing of the store's turns is dropped; without `priorities`, every run is of the same priority and none is
  * logged as having none.
@@ -321,13 +323,13 @@ export interface Hooks {
   readonly priorities?: (stateDir: string) => Priorities;
   /**
    * The system's sticky directories, as their real paths, where this policy keeps its lock because other programs
-   * share it there (`lockParentProblem`); none when absent, every such directory then refused.
+   * share it there (`lockParentProblem`); every such directory it does not list is refused, all of them when it is empty.
    */
-  readonly sharedParents?: readonly string[];
+  readonly sharedParents: readonly string[];
 }
 
-/** No policy at all: no sweep, no command of its own, no turn, every run of equal priority. */
-export const INERT_HOOKS: Hooks = {};
+/** No policy at all: no sweep, no command of its own, no turn, every run of equal priority, no shared directory. */
+export const INERT_HOOKS: Hooks = { sharedParents: [] };
 
 /** The sweep of a run given none: nothing recorded, nothing swept. */
 const NO_SWEEP: Sweeper = {
@@ -576,15 +578,15 @@ const CLASS_FLAGS = ["--light", "--heavy", "--measure"] as const;
  * The parsed command line: the class, the grant asked for (the grants hook's option and its id, right after `--heavy`,
  * with the hooks that claim it), whether the run takes the GPU slot (`--gpu`, before or after the class) and the
  * command, or the usage error. One class flag and one `--gpu` at most, each refused twice with one line;
- * the hooks' own options are unknown options unless `hooks` take them. Each error is said under the settings' name
- * `tool`.
+ * the hooks' own options are unknown options unless `hooks` take them (only their command and their grants are read).
+ * Each error is said under the settings' name `tool`.
  */
 export function parse(
   tool: string,
   entry: string,
   args: readonly string[],
   variable: string | undefined,
-  hooks: Hooks = INERT_HOOKS,
+  hooks: Pick<Hooks, "keep" | "grants"> = INERT_HOOKS,
 ): { readonly runClass: RunClass; readonly first?: { readonly id: string; readonly grants: GrantHooks }; readonly gpu?: true; readonly name: string; readonly args: readonly string[] } | { readonly error: string } {
   // The hints name the entry as one shell word, escaped; the keep hook quotes its own.
   const script = scriptShown(entry);
@@ -696,7 +698,8 @@ export function settingUsage(env: Readonly<Record<string, string | undefined>>, 
   // Written as its own resolved form, so that one lock never goes under two names (`/tmp//l`, `/tmp/./l`), each with
   // its own store and queue.
   const lock = setting(env, prefixed(settings, "LOCK"));
-  if (lock !== undefined && (!isAbsolute(lock) || [".", "..", ""].includes(basename(lock)) || lock.endsWith("/") || resolve(lock) !== lock)) {
+  // `resolve` makes any relative or dotted path differ from itself, and "/" (no name) ends in a slash.
+  if (lock !== undefined && (lock.endsWith("/") || resolve(lock) !== lock)) {
     return usageError(settings.name, `${prefixed(settings, "LOCK")} must be an absolute path to the lock, written without . or .. or a doubled /, its last part a name (given: '${escaped(lock, 40)}')`, script);
   }
   if (setting(env, prefixed(settings, "STATE_DIR")) !== undefined && (lock === undefined || lock === settings.lock)) {
@@ -841,7 +844,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   }
   if (rest[0] === "--reserve") {
     const reserving = settingsOf(io.env, settings);
-    const reservingProblem = lockParentProblem(reserving.lock, io.uid, hooks.sharedParents ?? []);
+    const reservingProblem = lockParentProblem(reserving.lock, io.uid, hooks.sharedParents);
     if (reservingProblem !== undefined) {
       io.err(`${usageError(settings.name, `the lock ${escaped(reserving.lock, 300)} cannot be kept there: ${reservingProblem}; no reservation made`, script)}\n`);
       return 2;
@@ -898,7 +901,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   if (dirname(lock) === stateDir) {
     mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   }
-  const parentProblem = lockParentProblem(lock, io.uid, hooks.sharedParents ?? []);
+  const parentProblem = lockParentProblem(lock, io.uid, hooks.sharedParents);
   if (parentProblem !== undefined) {
     io.err(`${usageError(settings.name, `the lock ${escaped(lock, 300)} cannot be kept there: ${parentProblem}; the command was not run`, script)}\n`);
     return 2;
@@ -1202,25 +1205,22 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
    * the next change of the store: two changes, not one, on purpose. A run that dies between them leaves
    * its grant used and no ticket ("grant used" logged with a ticket that never queues), which fails safe:
    * no run goes first, and the operator grants again. A store busy for `BUSY_MS` refuses the claim; a signal ends it
-   * with the signal's code.
+   * with no refusal, and the poll that follows, which reads the signal first, ends the run with its code.
    */
-  const claimed = async (id: string, grants: GrantHooks): Promise<{ readonly kind: "granted" } | { readonly kind: "refused"; readonly why: string } | { readonly kind: "ended"; readonly code: number }> => {
+  const claimed = async (id: string, grants: GrantHooks): Promise<string | undefined> => {
     const until = io.now() + BUSY_MS;
-    for (;;) {
+    do {
       // `null` when granted, so that a busy store, `undefined`, reads apart.
       const outcome = store.change((snapshot, edit) => grants.claim(id, snapshot, edit, { host: io.host, pid: io.pid, ticket: ticket.id, checkout, now: io.now() }) ?? null);
       if (outcome !== undefined) {
-        return outcome === null ? { kind: "granted" } : { kind: "refused", why: outcome };
+        return outcome ?? undefined;
       }
       if (io.now() >= until) {
-        return { kind: "refused", why: `the store stayed busy for ${String(BUSY_MS / 1000)} s, so the turn could not be claimed` };
+        return `the store stayed busy for ${String(BUSY_MS / 1000)} s, so the turn could not be claimed`;
       }
       await io.pause(RETRY_MS);
-      const code = signalled();
-      if (code !== undefined) {
-        return { kind: "ended", code };
-      }
-    }
+    } while (signalled() === undefined);
+    return undefined;
   };
 
   /**
@@ -1358,12 +1358,9 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
 
   try {
     if (first !== undefined) {
-      const claim = await claimed(first.id, first.grants);
-      if (claim.kind === "ended") {
-        return endedWaiting(claim.code);
-      }
-      if (claim.kind === "refused") {
-        io.err(`error: ${settings.name}: ${claim.why}; the command was not run (see: ${commandShown(first.grants.help)})\n`);
+      const refusal = await claimed(first.id, first.grants);
+      if (refusal !== undefined) {
+        io.err(`error: ${settings.name}: ${refusal}; the command was not run (see: ${commandShown(first.grants.help)})\n`);
         return 2;
       }
     }
@@ -1558,7 +1555,9 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       const machineWait = machine === undefined ? undefined : { kind: machine, why: waitWords(machine, readings[machine]) };
       const waiting = wait ?? machineWait ?? { kind: "held", why: WAIT_SAID.held };
       // The log also records each move between the machine's bounds and its readings' words, which the line leaves unsaid.
-      if (logWait(`${saidKey(wait)}/${String(machine)}/${waiting === machineWait ? waiting.why : ""}`)) {
+      // Stryker disable next-line StringLiteral: the key only goes to logWait, which compares keys; any constant in place of the empty part keeps the keys of a wait found above or of no bound equal or apart alike, and none of them meets a key of a bound's words, which opens with no kind and names a bound; equivalent.
+      const boundWords = waiting === machineWait ? waiting.why : "";
+      if (logWait(`${saidKey(wait)}/${String(machine)}/${boundWords}`)) {
         // The bound too, whatever kind won: a queue held by the load counts against the load's ceiling. A position
         // never read is left out, as JSON leaves out what is undefined.
         log({ event: "waiting", id: ticket.id, kind: waiting.kind, why: waiting.why, bound: machine ?? null, free: readValue(free) ?? null, load: readValue(loaded) ?? null, kib: readValue(kib) ?? null, ...unreadOf(readings), ...boundsShown(bounds), ahead: position });

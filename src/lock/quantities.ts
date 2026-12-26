@@ -22,9 +22,19 @@ const HUNDREDTHS = /^[0-9]+(\.[0-9]{1,2})?$/u;
  */
 export const HUNDREDTHS_MOST = 1_000_000_000;
 
+/**
+ * The whole part of the decimal `value` (digits, then at most one point and digits) and its fraction, the digits after
+ * its point, empty when it has none. Its point is found in `value` with one more point after it, so that a value with
+ * none is cut at its end, and no default stands for a part a split might not give.
+ */
+export function wholeAndFraction(value: string): { readonly whole: string; readonly fraction: string } {
+  const point = `${value}.`.indexOf(".");
+  return { whole: value.slice(0, point), fraction: value.slice(point + 1) };
+}
+
 /** The whole units of 10^-`places` that `value` (digits, then at most `places` decimals) holds, counted from its digits. */
 function scaled(value: string, places: number): number {
-  const [whole = "", fraction = ""] = value.split(".");
+  const { whole, fraction } = wholeAndFraction(value);
   return Number(whole) * 10 ** places + Number(fraction.padEnd(places, "0"));
 }
 
@@ -90,7 +100,7 @@ export function aboveHundredths(value: string, most: number): boolean | undefine
   if (!/^[0-9]+(\.[0-9]+)?$/u.test(value)) {
     return undefined;
   }
-  const [whole = "", fraction = ""] = value.split(".");
+  const { whole, fraction } = wholeAndFraction(value);
   const counted = Number(whole) * 100 + Number(fraction.slice(0, 2).padEnd(2, "0"));
   if (counted > HUNDREDTHS_MOST) {
     return undefined;

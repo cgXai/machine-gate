@@ -369,6 +369,7 @@ describe("run", () => {
 
   it("names in its usage the forms its hooks add", async () => {
     const fake = machine({
+      sharedParents: [],
       grants: { help: ["kiln grant", "--help"], claim: () => undefined, drop: () => undefined },
       keep: { form: () => ({ why: "--keep comes alone", help: ["k"] }), run: async () => Promise.resolve(0) },
     });
