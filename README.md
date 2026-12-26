@@ -105,6 +105,10 @@ refused (exit 2), and so is `--help` among other words; a command that itself op
 - **A waiting measure holds back new runs.** While a measure waits, no new light or heavy run starts, so the machine
   drains for it.
 - **`--gpu`.** Beside a class, it makes the run one GPU run at a time machine-wide.
+- **`--cores <n>` and `--memory <MiB>`.** Beside a class, they declare the cores (1 to 256) and the peak memory (0 to
+  1048576 MiB) the run needs, written into its ticket; `<prefix>CORES` and `<prefix>MEMORY` declare them where no flag
+  does, as a hook may. Nothing declared is one core and no memory. A declaration is a claim the lock trusts: nothing
+  measures or enforces it while the run goes.
 - **`--reserve <pid> --for <duration>`.** A campaign of several measures reserves the machine for the process `<pid>`:
   while it lives and until the end (at most 4 h; `90m`, `4h`), no new light or heavy run starts; measures still run.
 - **A crashed wrapper.** If the `machine-gate` process dies while its command still runs, the place stays held until the
@@ -304,6 +308,8 @@ only.
 | `<prefix>STATE_DIR` | The store's directory, beside a lock `<prefix>LOCK` names in place of the settings' only |
 | `<prefix>POLL` | The waiting poll in seconds, in place of the settings' |
 | `<prefix>CLASS` | The class of a run given no class flag: light, heavy or measure |
+| `<prefix>CORES` | The cores a run given no `--cores` declares, a claim written into its ticket and trusted, never enforced |
+| `<prefix>MEMORY` | The peak memory in MiB a run given no `--memory` declares, a claim written into its ticket and trusted, never enforced |
 | `<prefix>HELD` | Set by the lock for its command: the lock and the supervisor's pid, by which a nested run under the same lock is refused |
 | `<prefix>GPU` | Set by the lock for a run that holds the GPU slot (`--gpu`): the slot and the supervisor's pid |
 | `<prefix>SESSION` | The run's label in the log and the queue, its checkout when unset |

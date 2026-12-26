@@ -46,6 +46,8 @@ export const VARIABLE_DOCS = {
   STATE_DIR: "The store's directory, beside a lock `<prefix>LOCK` names in place of the settings' only",
   POLL: "The waiting poll in seconds, in place of the settings'",
   CLASS: "The class of a run given no class flag: light, heavy or measure",
+  CORES: "The cores a run given no `--cores` declares, a claim written into its ticket and trusted, never enforced",
+  MEMORY: "The peak memory in MiB a run given no `--memory` declares, a claim written into its ticket and trusted, never enforced",
   HELD: "Set by the lock for its command: the lock and the supervisor's pid, by which a nested run under the same lock is refused",
   GPU: "Set by the lock for a run that holds the GPU slot (`--gpu`): the slot and the supervisor's pid",
   SESSION: "The run's label in the log and the queue, its checkout when unset",

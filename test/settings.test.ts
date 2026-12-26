@@ -402,8 +402,9 @@ describe("the settings' prefix", () => {
 
 
   it("names each variable that stands in for a key as that key in capitals, so that a user can guess it", () => {
-    // The variables that stand in for no key: the class flag's default, the two the lock sets for its command, the label.
-    const unkeyed = ["CLASS", "HELD", "GPU", "SESSION"];
+    // The variables that stand in for no key: the class flag's default and the declaration flags' defaults, the two the
+    // lock sets for its command, the label.
+    const unkeyed = ["CLASS", "CORES", "MEMORY", "HELD", "GPU", "SESSION"];
     expect([VARIABLES.filter((name) => !unkeyed.includes(name) && !Object.hasOwn(KEYS, name.toLowerCase())), unkeyed.filter((name) => Object.hasOwn(KEYS, name.toLowerCase()))]).toStrictEqual([[], []]);
     expect(VARIABLES.filter((name) => !unkeyed.includes(name))).toStrictEqual(["LOCK", "STATE_DIR", "POLL", "LOAD_CEILING", "LOAD_CEILING_FILE", "MEMORY_FLOOR_FILE", "DISK_FLOOR_FILE", "LIGHT_SLOTS_FILE", "HEAVY_SLOTS_FILE", "DISTURBERS_FILE", "CALM_PROCESS"]);
   });

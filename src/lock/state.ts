@@ -77,8 +77,8 @@ export interface State {
 
 /** The writes a change may make. */
 export interface Edit {
-  /** Adds a ticket to the queue. */
-  readonly enqueue: (ticket: Ticket) => void;
+  /** Adds a ticket to the queue, with what its run declares it needs (`Needs`), today's one core and no memory unless given. */
+  readonly enqueue: (ticket: Ticket, needs?: Needs) => void;
   /** Removes a ticket: one whose run started, or that gave up waiting. */
   readonly release: (id: string) => void;
   /** Appends one event to the log. */
@@ -111,6 +111,14 @@ const CLASSES: readonly RunClass[] = ["light", "heavy", "measure"];
  * none and its admission does not read the field, so a ticket read back leaves it out.
  */
 const DECLARED = { cores: 1, memoryMiB: 0, minutes: 0 } as const;
+
+/** What a run declares it needs, written into its ticket: its cores and its peak memory in MiB, a claim the lock trusts. */
+export interface Needs {
+  /** The cores it declares. */
+  readonly cores: number;
+  /** The peak memory it declares, in MiB. */
+  readonly memoryMiB: number;
+}
 
 /** An id is a file name: letters, digits, `.`, `_` and `-`, at most 128, never `.` or `..`. */
 export function validId(id: string): boolean {
@@ -359,8 +367,8 @@ export function directoryState(root: string, now: () => number, mutexMs: number,
   /** The writes of one change. */
   function edit(): Edit {
     return {
-      enqueue: (ticket) => {
-        write(fileOf(queueDir, ticket.id), { ...ticket, declared: DECLARED });
+      enqueue: (ticket, needs) => {
+        write(fileOf(queueDir, ticket.id), { ...ticket, declared: { ...DECLARED, ...needs } });
       },
       release: (id) => {
         rmSync(fileOf(queueDir, id), { force: true });

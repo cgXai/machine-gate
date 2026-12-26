@@ -141,6 +141,42 @@ describe("parse", () => {
     expect(parse(TOOL, "p", ["--heavy", "--heavy", "true"], undefined)).toStrictEqual({ error: "error: orchard-gate: two classes given (--heavy and --heavy); give one (see: p --help)" });
   });
 
+  it("takes a declaration of cores and peak memory among the flags, each once, at each edge of its range", () => {
+    expect(parse(TOOL, "p", ["--heavy", "--cores", "4", "--memory", "2048", "a"], undefined)).toStrictEqual({ runClass: "heavy", declared: { cores: 4, memoryMiB: 2048 }, name: "a", args: [] });
+    expect(parse(TOOL, "p", ["--memory", "0", "--cores", "1", "--light", "a", "--cores", "9"], undefined)).toStrictEqual({ runClass: "light", declared: { cores: 1, memoryMiB: 0 }, name: "a", args: ["--cores", "9"] });
+    expect([["--cores", "256"], ["--memory", "1048576"], ["--cores", "10"], ["--memory", "100"]].map((flags) => parse(TOOL, "p", [...flags, "a"], undefined))).toStrictEqual([
+      { runClass: "heavy", declared: { cores: 256 }, name: "a", args: [] },
+      { runClass: "heavy", declared: { memoryMiB: 1_048_576 }, name: "a", args: [] },
+      { runClass: "heavy", declared: { cores: 10 }, name: "a", args: [] },
+      { runClass: "heavy", declared: { memoryMiB: 100 }, name: "a", args: [] },
+    ]);
+    // None given: no declaration, so that the ticket declares the default.
+    expect(parse(TOOL, "p", ["a"], undefined)).toStrictEqual({ runClass: "heavy", name: "a", args: [] });
+  });
+
+  it("refuses a declaration of cores or memory that is no whole number in its range, a missing one and a repeated one, each said whole", () => {
+    const cores = (given: string): string => `error: ${TOOL}: --cores takes a whole number of cores from 1 to 256, without a leading zero (given: '${given}') (see: p --help)`;
+    const memory = (given: string): string => `error: ${TOOL}: --memory takes a whole number of MiB from 0 to 1048576, without a leading zero (given: '${given}') (see: p --help)`;
+    for (const given of ["0", "257", "04", "four", "2.5", "-1", "", " 4", "1e2"]) {
+      expect([given, parse(TOOL, "p", ["--cores", given, "a"], undefined)]).toStrictEqual([given, { error: cores(given) }]);
+    }
+    for (const given of ["1048577", "01", "00", "-1", "lots", "1.5", ""]) {
+      expect([given, parse(TOOL, "p", ["--memory", given, "a"], undefined)]).toStrictEqual([given, { error: memory(given) }]);
+    }
+    expect([parse(TOOL, "p", ["--cores"], undefined), parse(TOOL, "p", ["--light", "--memory"], undefined)]).toStrictEqual([
+      { error: `error: ${TOOL}: --cores needs a number of cores (see: p --help)` },
+      { error: `error: ${TOOL}: --memory needs a number of MiB (see: p --help)` },
+    ]);
+    expect([parse(TOOL, "p", ["--cores", "2", "--cores", "2", "a"], undefined), parse(TOOL, "p", ["--memory", "1", "--light", "--memory", "2", "a"], undefined)]).toStrictEqual([
+      { error: `error: ${TOOL}: --cores given twice; give it once (see: p --help)` },
+      { error: `error: ${TOOL}: --memory given twice; give it once (see: p --help)` },
+    ]);
+    // A flag's word given as its value is no number, and said as such.
+    expect(parse(TOOL, "p", ["--cores", "--light", "a"], undefined)).toStrictEqual({ error: cores("--light") });
+    // A value that could drive the terminal is shown escaped.
+    expect(parse(TOOL, "p", ["--cores", "4\u001b[2J", "a"], undefined)).toStrictEqual({ error: cores("4\\u001b[2J") });
+  });
+
   it("refuses --keep and --first as unknown options without the hooks that take them, wherever they come among the flags", () => {
     for (const args of [["--keep", "add", "/x"], ["--light", "--keep"], ["--heavy", "--first", "g", "a"], ["--first", "g", "--heavy", "a"], ["--gpu", "--first"]]) {
       const option = args.includes("--keep") ? "--keep" : "--first";
@@ -291,6 +327,17 @@ describe("the settings", () => {
     expect([settingUsage({ KILN_STATE_DIR: "/s" }, kiln, "p"), settingUsage({ KILN_STATE_DIR: "/s", KILN_LOCK: "/tmp/kiln.lock" }, kiln, "p"), settingUsage({ KILN_STATE_DIR: "/s", KILN_LOCK: "/l" }, kiln, "p"), settingUsage({ KILN_STATE_DIR: "" }, kiln, "p")]).toStrictEqual([refused, refused, undefined, undefined]);
   });
 
+  it("name a declaration of cores or memory that is no whole number in its range as a usage error, an empty one unset", () => {
+    const kiln = { prefix: "KILN_", name: TOOL, lock: "/tmp/kiln.lock" };
+    for (const bad of ["0", "257", "04", "x", " 4", "2.5"]) {
+      expect([bad, settingUsage({ KILN_CORES: bad }, kiln, "p")]).toStrictEqual([bad, `error: ${TOOL}: KILN_CORES must be a whole number of cores from 1 to 256, without a leading zero (given: '${escaped(bad, 40)}') (see: p --help)`]);
+    }
+    for (const bad of ["1048577", "01", "-1", "x"]) {
+      expect([bad, settingUsage({ KILN_MEMORY: bad }, kiln, "p")]).toStrictEqual([bad, `error: ${TOOL}: KILN_MEMORY must be a whole number of MiB from 0 to 1048576, without a leading zero (given: '${escaped(bad, 40)}') (see: p --help)`]);
+    }
+    expect(["1", "256", "", undefined].map((good) => settingUsage({ KILN_CORES: good, KILN_MEMORY: good === "256" ? "1048576" : "0" }, kiln, "p"))).toStrictEqual([undefined, undefined, undefined, undefined]);
+  });
+
   it("name a pause that is no number of seconds as a usage error, and accept every number sleep takes", () => {
     for (const name of ["KILN_POLL"]) {
       for (const bad of ["x", "5s", "-1", "1e3", " 5", "0x10", "1.", ".5", "NaN", "Infinity", "\u001b[2J"]) {
@@ -358,6 +405,8 @@ describe("run", () => {
           `       ${fake.script} --help`,
           "Runs <command> once the machine has room for its class, heavy unless a class flag or KILN_CLASS says",
           "otherwise, and exits with its code. A command that opens with -- comes after a literal --.",
+          "Among the flags, --cores <n> and --memory <MiB> declare the cores and the peak memory it needs: a claim written",
+          "into its ticket and trusted, which nothing measures or enforces while it runs.",
           "",
         ].join("\n"),
       ],
@@ -3973,5 +4022,41 @@ describe("run, a second heavy slot", () => {
     fake.env["KILN_HELD"] = `${fake.lock} 42`;
     expect(await runs(fake, ["x"])).toBe(2);
     expect([fake.err, fake.commands]).toStrictEqual([["error: kiln-gate: already inside a held lock (pid 42); run the command itself (see: x)"], []]);
+  });
+});
+
+describe("run, a declaration of cores and memory", () => {
+  /** The declaration the ticket of a run of `fake` given `args` holds while it waits for the lock. */
+  async function declaredWhileWaiting(fake: Machine, args: readonly string[]): Promise<unknown> {
+    heldBy(fake, fake.lock, 7);
+    let declared: unknown;
+    fake.steps.push(() => {
+      const [file] = readdirSync(join(fake.state, "queue"));
+      const ticket: unknown = JSON.parse(readFileSync(join(fake.state, "queue", String(file)), "utf8"));
+      declared ??= typeof ticket === "object" && ticket !== null && "declared" in ticket ? ticket.declared : ticket;
+      rmSync(fake.lock, { recursive: true, force: true });
+    });
+    expect(await runs(fake, args)).toBe(0);
+    return declared;
+  }
+
+  it("writes the flags' declaration into the ticket, the variables' where no flag is given, and today's one core and no memory where neither is", async () => {
+    expect(await declaredWhileWaiting(machine(), ["--cores", "4", "--memory", "2048", "x"])).toStrictEqual({ cores: 4, memoryMiB: 2048, minutes: 0 });
+    expect(await declaredWhileWaiting(machine(), ["x"])).toStrictEqual({ cores: 1, memoryMiB: 0, minutes: 0 });
+    const both = machine();
+    both.env["KILN_CORES"] = "6";
+    both.env["KILN_MEMORY"] = "512";
+    expect(await declaredWhileWaiting(both, ["--cores", "3", "x"])).toStrictEqual({ cores: 3, memoryMiB: 512, minutes: 0 });
+    const variables = machine();
+    variables.env["KILN_CORES"] = "6";
+    variables.env["KILN_MEMORY"] = "512";
+    expect(await declaredWhileWaiting(variables, ["x"])).toStrictEqual({ cores: 6, memoryMiB: 512, minutes: 0 });
+  });
+
+  it("refuses a variable's declaration that is no number before it queues, the command not run", async () => {
+    const fake = machine();
+    fake.env["KILN_CORES"] = "0";
+    expect(await runs(fake, ["x"])).toBe(2);
+    expect([fake.err, fake.commands, existsSync(join(fake.state, "queue"))]).toStrictEqual([["error: kiln-gate: KILN_CORES must be a whole number of cores from 1 to 256, without a leading zero (given: '0') (see: kiln-gate.sh --help)"], [], false]);
   });
 });

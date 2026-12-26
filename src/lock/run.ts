@@ -401,6 +401,8 @@ function usageOf(script: string, classVariable: string, hooks: Hooks): string {
     `${pad}${script} --help`,
     `Runs <command> once the machine has room for its class, heavy unless a class flag or ${classVariable} says`,
     "otherwise, and exits with its code. A command that opens with -- comes after a literal --.",
+    "Among the flags, --cores <n> and --memory <MiB> declare the cores and the peak memory it needs: a claim written",
+    "into its ticket and trusted, which nothing measures or enforces while it runs.",
     "",
   ].join("\n");
 }
@@ -581,6 +583,44 @@ export function ticketId(host: string, pid: number, token: string): string {
 /** The class flags. */
 const CLASS_FLAGS = ["--light", "--heavy", "--measure"] as const;
 
+/** The most cores a run may declare: our choice, beyond any workstation's count, so that a mistyped count is refused. */
+export const MOST_CORES = 256;
+
+/** The most peak memory a run may declare, in MiB: our choice, 1 TiB, beyond any workstation's memory. */
+export const MOST_MEMORY_MIB = 1_048_576;
+
+/** A whole number as a declaration is written: digits without a leading zero, or 0. */
+const WHOLE = /^(?:0|[1-9][0-9]*)$/u;
+
+/** The range of a declaration of cores, as its refusal says it. */
+const CORES_RANGE = `a whole number of cores from 1 to ${String(MOST_CORES)}, without a leading zero`;
+
+/** The range of a declaration of peak memory, as its refusal says it. */
+const MEMORY_RANGE = `a whole number of MiB from 0 to ${String(MOST_MEMORY_MIB)}, without a leading zero`;
+
+/** The cores `text` declares, from 1 to MOST_CORES; `undefined` for any other text. */
+export function coresOf(text: string): number | undefined {
+  const value = Number(text);
+  return WHOLE.test(text) && value >= 1 && value <= MOST_CORES ? value : undefined;
+}
+
+/** The peak memory `text` declares in MiB, from 0 to MOST_MEMORY_MIB; `undefined` for any other text. */
+export function memoryOf(text: string): number | undefined {
+  const value = Number(text);
+  return WHOLE.test(text) && value <= MOST_MEMORY_MIB ? value : undefined;
+}
+
+/**
+ * What a run declares it needs, as its flags give it: the cores and the peak memory, each only when given. A claim the
+ * lock writes into the ticket and trusts: nothing measures or enforces it while the run goes.
+ */
+export interface Declaration {
+  /** The cores it declares, from 1 to MOST_CORES. */
+  readonly cores?: number;
+  /** The peak memory it declares, in MiB, from 0 to MOST_MEMORY_MIB. */
+  readonly memoryMiB?: number;
+}
+
 /**
  * The parsed command line: the class, the grant asked for (the grants hook's option and its id, right after `--heavy`,
  * with the hooks that claim it), whether the run takes the GPU slot (`--gpu`, before or after the class) and the
@@ -594,11 +634,13 @@ export function parse(
   args: readonly string[],
   variable: string | undefined,
   hooks: Pick<Hooks, "keep" | "grants"> = INERT_HOOKS,
-): { readonly runClass: RunClass; readonly first?: { readonly id: string; readonly grants: GrantHooks }; readonly gpu?: true; readonly name: string; readonly args: readonly string[] } | { readonly error: string } {
+): { readonly runClass: RunClass; readonly first?: { readonly id: string; readonly grants: GrantHooks }; readonly gpu?: true; readonly declared?: Declaration; readonly name: string; readonly args: readonly string[] } | { readonly error: string } {
   // The hints name the entry as one shell word, escaped; the keep hook quotes its own.
   const script = scriptShown(entry);
   let flag: (typeof CLASS_FLAGS)[number] | undefined;
   let gpu = false;
+  let cores: number | undefined;
+  let memoryMiB: number | undefined;
   let first: string | undefined;
   /** The hooks that claim a grant, once their option is given. */
   let grants: GrantHooks | undefined;
@@ -620,6 +662,25 @@ export function parse(
       }
       gpu = true;
       at += 1;
+    } else if (word === "--cores" || word === "--memory") {
+      const isCores = word === "--cores";
+      if ((isCores ? cores : memoryMiB) !== undefined) {
+        return { error: usageError(tool, `${word} given twice; give it once`, script) };
+      }
+      const value = args[at + 1];
+      if (value === undefined) {
+        return { error: usageError(tool, `${word} needs a number of ${isCores ? "cores" : "MiB"}`, script) };
+      }
+      const amount = isCores ? coresOf(value) : memoryOf(value);
+      if (amount === undefined) {
+        return { error: usageError(tool, `${word} takes ${isCores ? CORES_RANGE : MEMORY_RANGE} (given: '${wordShown(value)}')`, script) };
+      }
+      if (isCores) {
+        cores = amount;
+      } else {
+        memoryMiB = amount;
+      }
+      at += 2;
     } else if (word === "--keep") {
       // A change of the keep file is the whole command line, alone, as a reservation is.
       const form = hooks.keep?.form(entry);
@@ -676,7 +737,8 @@ export function parse(
     return { error: usageError(tool, `the command is empty`, script) };
   }
   // `first` is a grant's id here: one missing or empty was refused above; `String` only types it.
-  return { runClass, ...(grants === undefined ? {} : { first: { id: String(first), grants } }), ...(gpu ? { gpu } : {}), name, args: rest };
+  const declared = { ...(cores === undefined ? {} : { cores }), ...(memoryMiB === undefined ? {} : { memoryMiB }) };
+  return { runClass, ...(grants === undefined ? {} : { first: { id: String(first), grants } }), ...(gpu ? { gpu } : {}), ...(cores === undefined && memoryMiB === undefined ? {} : { declared }), name, args: rest };
 }
 
 /** A variable of the run's environment as a shell's `${VAR:-default}` reads it: empty is unset, so that `VAR= cmd` unsets it. */
@@ -711,6 +773,15 @@ export function settingUsage(env: Readonly<Record<string, string | undefined>>, 
   }
   if (setting(env, prefixed(settings, "STATE_DIR")) !== undefined && (lock === undefined || lock === settings.lock)) {
     return usageError(settings.name, `${prefixed(settings, "STATE_DIR")} is read only beside a lock ${prefixed(settings, "LOCK")} names in place of the settings' (${settings.lock}), so that each lock keeps one store`, script);
+  }
+  // A declaration a hook gives that is no number is refused, as the flag's is, never read as none.
+  const cores = setting(env, prefixed(settings, "CORES"));
+  if (cores !== undefined && coresOf(cores) === undefined) {
+    return usageError(settings.name, `${prefixed(settings, "CORES")} must be ${CORES_RANGE} (given: '${escaped(cores, 40)}')`, script);
+  }
+  const memory = setting(env, prefixed(settings, "MEMORY"));
+  if (memory !== undefined && memoryOf(memory) === undefined) {
+    return usageError(settings.name, `${prefixed(settings, "MEMORY")} must be ${MEMORY_RANGE} (given: '${escaped(memory, 40)}')`, script);
   }
   return undefined;
 }
@@ -881,7 +952,10 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     return 2;
   }
   // `granted` holds `first` when the command line gave one, and nothing otherwise, as the ticket takes it.
-  const { runClass, name, args: commandArgs, gpu = false, first } = parsed;
+  const { runClass, name, args: commandArgs, gpu = false, first, declared } = parsed;
+  // The flag's declaration, else the variable's (its form checked by `settingUsage`, so read as the number it writes),
+  // else today's: one core, no memory.
+  const needs = { cores: declared?.cores ?? Number(given("CORES") ?? "1"), memoryMiB: declared?.memoryMiB ?? Number(given("MEMORY") ?? "0") };
   const command = [name, ...commandArgs];
   const { lock, pollMs, calm, disturbersFile, disturbersRequired, ceilingFile, floorFile, diskFile, slotsFile, heavyFile, stateDir, sharedPollMs, readTimeoutMs } = settingsOf(io.env, settings);
   /**
@@ -1161,7 +1235,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       }
     }
     return store.change((snapshot, edit) => {
-      edit.enqueue(ticket);
+      edit.enqueue(ticket, needs);
       enqueued = true;
       const loaded = prioritiesNow();
       if (loaded.said !== saidPriorities) {
