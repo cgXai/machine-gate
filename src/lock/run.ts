@@ -1418,9 +1418,10 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       const count = lightSlots(current.lightSlots);
       // The light slots a run may take now: the first ones the slots file allows.
       const allowed = at.slots.slice(0, count.value);
-      // The heavy places a heavy run may take now: the lock, and a second one only while the heavy slots' file says 2.
+      // The heavy places a heavy run may take now: the lock, and a second one only while the heavy slots' file says 2,
+      // and never for a GPU run, which the one GPU slot holds to one at a time beside a heavy run that uses no GPU.
       const heavies = heavySlots(settings.heavySlots);
-      const heavyAllowed = at.heavy.slice(0, heavies.value);
+      const heavyAllowed = at.heavy.slice(0, gpu ? 1 : heavies.value);
       for (const bound of [most, least, room, count, heavies]) {
         if (bound.said !== undefined) {
           io.err(`${bound.said}\n`);

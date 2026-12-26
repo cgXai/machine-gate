@@ -3908,6 +3908,17 @@ describe("run, a second heavy slot", () => {
     }
   });
 
+  it("never gives the second heavy place to a GPU run: it waits for the lock, whatever the file says", async () => {
+    const fake = machine();
+    heldBy(fake, fake.lock, 7);
+    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    fake.steps.push(() => {
+      rmSync(fake.lock, { recursive: true, force: true });
+    });
+    expect(await runs(fake, ["--heavy", "--gpu", "x"])).toBe(0);
+    expect([placesStarted(fake), waits(fake), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], [["held", "the places it may take are held"]], false]);
+  });
+
   it("refuses a third heavy run: it waits while both heavy places are held, and takes the first one freed", async () => {
     const fake = machine();
     heldBy(fake, fake.lock, 7);

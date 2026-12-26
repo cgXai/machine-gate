@@ -10,7 +10,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 
 - `heavy_slots` (1 by default) and its file, `heavy_slots_file` or `<prefix>HEAVY_SLOTS_FILE`, read at each poll: 1
   or 2 heavy runs at once. While it says 2, a heavy run takes a second place, `<lock>.heavy.2`, when the lock is
-  held; a third waits, and a measure waits while either place is held. Any other text is said once and ignored.
+  held, a run given `--gpu` excepted; a third waits, and a measure waits while either place is held. Any other text
+  is said once and ignored.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 
