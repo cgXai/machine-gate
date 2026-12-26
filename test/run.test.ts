@@ -3913,17 +3913,36 @@ function placesStarted(fake: Machine): unknown[] {
     .map((record) => record["place"]);
 }
 
-/** Makes `place` of `fake` held by the live process `pid`. */
-function heldBy(fake: Machine, place: string, pid: number): void {
+/** Makes `place` of `fake` held by the live process `pid`, its declaration file holding `declared` when given. */
+function heldBy(fake: Machine, place: string, pid: number, declared?: string): void {
   fake.started.set(pid, `s${String(pid)}`);
   mkdirSync(place);
   writeFileSync(join(place, "pid"), `${String(pid)}\n`);
+  if (declared !== undefined) {
+    writeFileSync(join(place, "declared"), declared);
+  }
+}
+
+/** What the first heavy run of the slot-2 tests declared: one core and 2 GiB, as the lock writes it. */
+const DECLARED_FIRST = '{"cores":1,"memoryMiB":2048}\n';
+
+/**
+ * A declaration that fits beside it on the fake machine (10 cores, 16 GiB, 50% free, a floor of 30%): 4 + 1 cores of the
+ * 8 beside two light slots, 1024 of the 3276 MiB above the floor.
+ */
+const FITTING = ["--cores", "4", "--memory", "1024"] as const;
+
+/** The second heavy place's records in the log of `fake`: each stage, the free memory read and the verdict. */
+function secondHeavy(fake: Machine): unknown[] {
+  return logged(fake)
+    .filter((record) => record["event"] === "second-heavy")
+    .map((record) => [record["stage"], record["free"], record["verdict"]]);
 }
 
 describe("run, a second heavy slot", () => {
   it("takes the second heavy place while the lock is held, only when the heavy slots' file says 2", async () => {
     const fake = machine();
-    heldBy(fake, fake.lock, 7);
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
     let inside = false;
     const io: RunIo = {
@@ -3935,7 +3954,7 @@ describe("run, a second heavy slot", () => {
         return started;
       },
     };
-    expect(await run(["p", "x"], io)).toBe(0);
+    expect(await run(["p", ...FITTING, "x"], io)).toBe(0);
     expect([inside, placesStarted(fake), existsSync(`${fake.lock}.heavy.2`), existsSync(join(fake.lock, "pid")), fake.sleeps]).toStrictEqual([true, [`${fake.lock}.heavy.2`], false, true, []]);
     expect(fake.commands).toStrictEqual([{ command: ["x"], held: `${fake.lock} 100` }]);
   });
@@ -3964,19 +3983,19 @@ describe("run, a second heavy slot", () => {
     fake.steps.push(() => {
       rmSync(fake.lock, { recursive: true, force: true });
     });
-    expect(await runs(fake, ["--heavy", "--gpu", "x"])).toBe(0);
+    expect(await runs(fake, ["--heavy", "--gpu", ...FITTING, "x"])).toBe(0);
     expect([placesStarted(fake), waits(fake), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], [["held", "the places it may take are held"]], false]);
   });
 
   it("refuses a third heavy run: it waits while both heavy places are held, and takes the first one freed", async () => {
     const fake = machine();
-    heldBy(fake, fake.lock, 7);
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     heldBy(fake, `${fake.lock}.heavy.2`, 8);
     writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
     fake.steps.push(() => {
       rmSync(`${fake.lock}.heavy.2`, { recursive: true, force: true });
     });
-    expect(await runs(fake, ["x"])).toBe(0);
+    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
     expect([placesStarted(fake), waits(fake), fake.sleeps.length]).toStrictEqual([[`${fake.lock}.heavy.2`], [["held", "the places it may take are held"]], 1]);
   });
 
@@ -3995,7 +4014,7 @@ describe("run, a second heavy slot", () => {
 
   it("gives the second heavy place back when a measure entered the room as it took it", async () => {
     const fake = machine();
-    heldBy(fake, fake.lock, 7);
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     // Its start time beside its pid, so that the run reads the holder by identifying it.
     writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
     writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
@@ -4012,8 +4031,96 @@ describe("run, a second heavy slot", () => {
     fake.steps.push(() => {
       rmSync(join(`${fake.lock}.measure`, "8"), { force: true });
     });
-    expect(await runs(fake, ["x"])).toBe(0);
+    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
     expect([waits(fake), placesStarted(fake), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[["measure", "a measure waits"]], [`${fake.lock}.heavy.2`], false]);
+  });
+
+  it("opens the second heavy place only where both runs declared needs that fit, saying why it waits for the lock otherwise", async () => {
+    const refused = (why: string): [string, string] => ["held", `the lock is held, and the second heavy place refused: ${why}`];
+    const cases = [
+      { args: ["x"], first: DECLARED_FIRST, why: "this run does not declare both its cores and its peak memory" },
+      { args: ["--cores", "4", "x"], first: DECLARED_FIRST, why: "this run does not declare both its cores and its peak memory" },
+      { args: [...FITTING, "x"], first: undefined, why: "the first heavy run did not declare both its cores and its peak memory" },
+      { args: [...FITTING, "x"], first: '{"cores":1}\n', why: "the first heavy run did not declare both its cores and its peak memory" },
+      { args: [...FITTING, "x"], first: "not a declaration\n", why: "the first heavy run did not declare both its cores and its peak memory" },
+      { args: ["--cores", "8", "--memory", "1024", "x"], first: DECLARED_FIRST, why: "9 cores declared, more than the 8 free beside 2 light slots" },
+      { args: ["--cores", "4", "--memory", "3277", "x"], first: DECLARED_FIRST, why: "3277 MiB declared, more than the 3276 MiB free above the memory floor" },
+    ] as const;
+    for (const { args, first, why } of cases) {
+      const fake = machine();
+      heldBy(fake, fake.lock, 7, first);
+      writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+      fake.steps.push(() => {
+        rmSync(fake.lock, { recursive: true, force: true });
+      });
+      expect(await runs(fake, args)).toBe(0);
+      expect([args, first, placesStarted(fake), waits(fake), secondHeavy(fake), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([args, first, [fake.lock], [refused(why)], [["admission", 50, why]], false]);
+    }
+    // The edge: exactly the cores free, and the most whole MiB above the floor, fit.
+    const edge = machine();
+    heldBy(edge, edge.lock, 7, DECLARED_FIRST);
+    writeFileSync(join(dirname(edge.lock), "heavyslots"), "2\n");
+    expect(await runs(edge, ["--cores", "7", "--memory", "3276", "x"])).toBe(0);
+    expect([placesStarted(edge), secondHeavy(edge)]).toStrictEqual([[`${edge.lock}.heavy.2`], [["admission", 50, "fits"], ["start", 50, "fits"]]]);
+  });
+
+  it("refuses the second heavy place while the machine's cores and memory cannot be read, and asks for them only there", async () => {
+    const fake = machine();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    fake.readings.size = undefined;
+    fake.steps.push(() => {
+      rmSync(fake.lock, { recursive: true, force: true });
+    });
+    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+    const why = "the machine's cores and memory cannot be read";
+    expect([placesStarted(fake), waits(fake), secondHeavy(fake)]).toStrictEqual([[fake.lock], [["held", `the lock is held, and the second heavy place refused: ${why}`]], [["admission", 50, why]]]);
+    // The control: a run that never reaches the second place never asks.
+    const alone = machine();
+    expect(await runs(alone, [...FITTING, "x"])).toBe(0);
+    expect(alone.queries.filter((query) => query.includes("hw.memsize"))).toStrictEqual([]);
+  });
+
+  it("reads the free memory again once it made the second heavy place, and gives the place back when it cannot", async () => {
+    const fake = machine();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
+    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    let once = true;
+    fake.onIdentify.set(7, () => {
+      if (once) {
+        once = false;
+        fake.readings.free = "lots";
+      }
+    });
+    fake.steps.push(() => {
+      fake.readings.free = "50";
+      rmSync(fake.lock, { recursive: true, force: true });
+    });
+    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+    const why = "the free memory cannot be read again";
+    expect([placesStarted(fake), waits(fake)[0], secondHeavy(fake).slice(0, 2), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], ["held", `the lock is held, and the second heavy place refused: ${why}`], [["admission", 50, "fits"], ["start", null, why]], false]);
+  });
+
+  it("reads the free memory again once it made the second heavy place, and gives the place back when it no longer fits", async () => {
+    const fake = machine();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    // Its start time beside its pid, so that the run reads the holder by identifying it as it reaps the lock.
+    writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
+    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    let once = true;
+    fake.onIdentify.set(7, () => {
+      if (once) {
+        once = false;
+        fake.readings.free = "31";
+      }
+    });
+    fake.steps.push(() => {
+      rmSync(fake.lock, { recursive: true, force: true });
+    });
+    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+    const why = "1024 MiB declared, more than the 163 MiB free above the memory floor";
+    expect([placesStarted(fake), waits(fake)[0], secondHeavy(fake)[0], secondHeavy(fake)[1], existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], ["held", `the lock is held, and the second heavy place refused: ${why}`], ["admission", 50, "fits"], ["start", 31, why], false]);
   });
 
   it("refuses a call inside the second heavy place it holds", async () => {

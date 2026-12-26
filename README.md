@@ -96,7 +96,7 @@ refused (exit 2), and so is `--help` among other words; a command that itself op
 | Class | Runs beside | Meant for |
 |---|---|---|
 | `--light` | up to `light_slots` light runs (2 by default, 1 to 8), beside one heavy run | lint, one package's tests, a type check |
-| `--heavy` | the light runs; one heavy run at a time, or two while the file `heavy_slots_file` names says 2, the second never for a `--gpu` run | full test suites, large builds, mutation testing |
+| `--heavy` | the light runs; one heavy run at a time, or two while the file `heavy_slots_file` names says 2: the second only for a run that declares `--cores` and `--memory` beside a first run that did, both fitting the cores and the memory free, never for a `--gpu` run | full test suites, large builds, mutation testing |
 | `--measure` | nothing: it takes the place the first heavy run takes, so it waits until no heavy and no light run is going | benchmarks and timings that need a quiet machine |
 
 - **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless a

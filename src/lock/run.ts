@@ -51,11 +51,12 @@ import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ordered, type Policy, type RunClass, type Ticket } from "./admission.ts";
 import { livesBy, type Child, type Reading } from "./child.ts";
-import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
+import { absent, fileText, lockParentProblem, readOptional, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
 import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
 import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, heavySlotsReader, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
 import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, variable as prefixed, type Settings, type Variable } from "./settings.ts";
+import { coresOf, type Declaration, declarationOf, machineSize, memoryOf, MOST_CORES, MOST_MEMORY_MIB, secondHeavyRefusal, SIZE_QUERY } from "./fit.ts";
 import { directoryState, type Edit, type Snapshot, type State } from "./state.ts";
 import { idleShare, MACOS_BUNDLE, percentOf, shareOf, type Idleness } from "./idle-app.ts";
 import { active, factsOf, modeCommand, readMode } from "./mode.ts";
@@ -583,43 +584,11 @@ export function ticketId(host: string, pid: number, token: string): string {
 /** The class flags. */
 const CLASS_FLAGS = ["--light", "--heavy", "--measure"] as const;
 
-/** The most cores a run may declare: our choice, beyond any workstation's count, so that a mistyped count is refused. */
-export const MOST_CORES = 256;
-
-/** The most peak memory a run may declare, in MiB: our choice, 1 TiB, beyond any workstation's memory. */
-export const MOST_MEMORY_MIB = 1_048_576;
-
-/** A whole number as a declaration is written: digits without a leading zero, or 0. */
-const WHOLE = /^(?:0|[1-9][0-9]*)$/u;
-
 /** The range of a declaration of cores, as its refusal says it. */
 const CORES_RANGE = `a whole number of cores from 1 to ${String(MOST_CORES)}, without a leading zero`;
 
 /** The range of a declaration of peak memory, as its refusal says it. */
 const MEMORY_RANGE = `a whole number of MiB from 0 to ${String(MOST_MEMORY_MIB)}, without a leading zero`;
-
-/** The cores `text` declares, from 1 to MOST_CORES; `undefined` for any other text. */
-export function coresOf(text: string): number | undefined {
-  const value = Number(text);
-  return WHOLE.test(text) && value >= 1 && value <= MOST_CORES ? value : undefined;
-}
-
-/** The peak memory `text` declares in MiB, from 0 to MOST_MEMORY_MIB; `undefined` for any other text. */
-export function memoryOf(text: string): number | undefined {
-  const value = Number(text);
-  return WHOLE.test(text) && value <= MOST_MEMORY_MIB ? value : undefined;
-}
-
-/**
- * What a run declares it needs, as its flags give it: the cores and the peak memory, each only when given. A claim the
- * lock writes into the ticket and trusts: nothing measures or enforces it while the run goes.
- */
-export interface Declaration {
-  /** The cores it declares, from 1 to MOST_CORES. */
-  readonly cores?: number;
-  /** The peak memory it declares, in MiB, from 0 to MOST_MEMORY_MIB. */
-  readonly memoryMiB?: number;
-}
 
 /**
  * The parsed command line: the class, the grant asked for (the grants hook's option and its id, right after `--heavy`,
@@ -1095,6 +1064,27 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   const heavySlots = overridden(settings.name, heavyFile, (path) => heavySlotsReader(settings.name, path));
   /** Whether the waiting line's reason changed since it was last said (`saidKey`): said once, and again at each change, never per poll. */
   const sayWait = onChange();
+  /** Whether the second heavy place's verdict at admission changed since it was last logged: logged once per change, never per poll. */
+  const logSecond = onChange();
+  /**
+   * Why the second heavy place refuses this run now, `undefined` when it fits (`secondHeavyRefusal`): the machine's
+   * size read here alone, the first run's declaration from the lock's file, the free memory `freePercent` read at
+   * `stage`, admission or just before the start; each verdict logged, the admission's once per change.
+   */
+  const secondRefusal = (stage: "admission" | "start", freePercent: number | undefined, floorPercent: number, lightsAllowed: number): string | undefined => {
+    const size = readValue(readOf("sysctl", io.query(...SIZE_QUERY, readTimeoutMs), machineSize, "cores and memory size"));
+    const verdict =
+      size === undefined
+        ? "the machine's cores and memory cannot be read"
+        : freePercent === undefined
+          ? "the free memory cannot be read again"
+          : secondHeavyRefusal({ own: declaredNow, first: declarationOf(readOptional(join(lock, "declared"))), cores: size.cores, memoryBytes: size.memoryBytes, freePercent, floorPercent, lightSlots: lightsAllowed });
+    const said = verdict ?? "fits";
+    if (stage === "start" || logSecond(said)) {
+      log({ event: "second-heavy", id: ticket.id, stage, free: freePercent ?? null, verdict: said });
+    }
+    return verdict;
+  };
   /**
    * Whether the wait's kind, the machine's bound or the guard's reason for its kinds (`calm`, `unseen`) changed since
    * it was last logged (`kind/bound/reason`), so that a wait is logged once per change of any of them, never per poll:
@@ -1637,12 +1627,24 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         } else {
           // A measure takes the lock alone; a heavy run the first heavy place free of those the file allows now.
           for (const place of runClass === "measure" ? [lock] : heavyAllowed) {
+            const second = place === lock ? undefined : secondRefusal("admission", readValue(free), least.value, count.value);
+            if (second !== undefined) {
+              wait = { kind: "held", why: `the lock is held, and the second heavy place refused: ${second}` };
+              break;
+            }
             if (made(place)) {
               // A second heavy place is made beside the lock's holder, so a measure that came meanwhile is seen here, as a light slot's is.
               const door = place === lock ? undefined : at.measureWaits(io.pid);
               if (door !== undefined) {
                 remove(place);
                 wait = DOOR_SAID[door];
+                break;
+              }
+              // The free memory read again just before the start: what freed since the poll's reading is not trusted.
+              const again = place === lock ? undefined : secondRefusal("start", readValue(readOf("memory_pressure", io.query(...MEMORY_QUERY, readTimeoutMs), freeMemory, "free percentage from 0 to 100")), least.value, count.value);
+              if (again !== undefined) {
+                remove(place);
+                wait = { kind: "held", why: `the lock is held, and the second heavy place refused: ${again}` };
                 break;
               }
               if (gpu && !made(at.gpu)) {

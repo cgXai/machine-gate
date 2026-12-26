@@ -10,8 +10,11 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 
 - `heavy_slots` (1 by default) and its file, `heavy_slots_file` or `<prefix>HEAVY_SLOTS_FILE`, read at each poll: 1
   or 2 heavy runs at once. While it says 2, a heavy run takes a second place, `<lock>.heavy.2`, when the lock is
-  held, a run given `--gpu` excepted; a third waits, and a measure waits while either place is held. Any other text
-  is said once and ignored.
+  held, a run given `--gpu` excepted, and only when both runs declared their cores and peak memory and both fit:
+  their cores together at most the machine's less the light slots allowed now, its peak at most the free memory above
+  the floor, read at admission and again once the place is made (a `second-heavy` record logs each verdict). A need
+  left undeclared, or a size or free memory that cannot be read, keeps it shut. A third waits, and a measure waits
+  while either place is held. Any other text is said once and ignored.
 - `--cores <n>` (1 to 256) and `--memory <MiB>` (peak, 0 to 1048576), each at most once, or `<prefix>CORES` and
   `<prefix>MEMORY` where no flag is given: what a run declares it needs, written into its ticket's `declared` field,
   one core and no memory when nothing is declared, and into a file `declared` of each place the run holds, which
