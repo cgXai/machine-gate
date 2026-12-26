@@ -1,44 +1,79 @@
 # The mutants the last full mutation run left alive (CI, 2026-12-26, two workers, with the type checker), one per line:
 # <file>:<line>:<column> <status> <mutator>, as many times as the run has each. A known limit of 0.1.0-alpha.1, held by
-# gates/survivors.ts after each mutation run; each is killed by a test or listed as equivalent before 0.1.0.
+# gates/survivors.ts after each mutation run; each is killed by a test or listed as equivalent before 0.1.0. Each group
+# says why it is left alive; a claim of equivalence is under review until it is listed in mutants-equivalent.txt.
+#
+# Claimed equivalent: the comment `ACCEPTED` reads is one line of text, which holds no line break, so `$` matches
+# where the greedy `(\S.*)` already ends; a block comment fails at `^\/\/` first, so the kind check decides nothing.
 gates/disables.ts:30:18 Survived Regex
-gates/disables.ts:57:74 Survived BooleanLiteral
 gates/disables.ts:65:22 Survived ConditionalExpression
-gates/disables.ts:130:19 NoCoverage StringLiteral
-gates/disables.ts:130:34 NoCoverage StringLiteral
+#
+# Claimed equivalent: these walks read no node's parent, so `setParentNodes` changes nothing they see (TypeScript as
+# pinned); the argument is to be dropped where it is the last one, which leaves no mutant.
+gates/disables.ts:57:74 Survived BooleanLiteral
 gates/imports.ts:16:74 Survived BooleanLiteral
 gates/imports.ts:60:74 Survived BooleanLiteral
 gates/names.ts:19:74 Survived BooleanLiteral
-gates/names.ts:25:50 Survived StringLiteral
 gates/names.ts:38:74 Survived BooleanLiteral
 gates/names.ts:73:74 Survived BooleanLiteral
 gates/names.ts:91:74 Survived BooleanLiteral
-gates/pack.ts:50:10 Survived MethodExpression
-gates/tests.ts:45:129 Survived StringLiteral
-src/lock/files.ts:23:23 Survived ObjectLiteral
-src/lock/files.ts:23:32 Survived BooleanLiteral
-src/lock/places.ts:85:20 Survived UnaryOperator
-src/lock/places.ts:85:37 Survived ConditionalExpression
-src/lock/places.ts:85:37 Survived EqualityOperator
-src/lock/places.ts:209:9 Survived ConditionalExpression
-src/lock/places.ts:209:29 Survived BlockStatement
-src/lock/places.ts:219:26 Survived ObjectLiteral
-src/lock/places.ts:219:44 Survived BooleanLiteral
-src/lock/policy-files.ts:56:12 Survived ConditionalExpression
-src/lock/policy-files.ts:56:12 Survived EqualityOperator
+#
+# Defaults no input reaches: a split of a key or a number always yields its first part, and a key always holds its
+# tab; to be removed by construction.
+gates/disables.ts:130:19 NoCoverage StringLiteral
+gates/disables.ts:130:34 NoCoverage StringLiteral
 src/lock/quantities.ts:27:18 NoCoverage StringLiteral
 src/lock/quantities.ts:93:18 NoCoverage StringLiteral
-src/lock/run.ts:699:30 Survived ConditionalExpression
+src/lock/settings.ts:158:18 NoCoverage StringLiteral
+#
+# Claimed equivalent: the character between two joined comments is never part of a module's or an option's name,
+# nor of what a match looks at around it.
+gates/names.ts:25:50 Survived StringLiteral
+#
+# Claimed equivalent: wherever the `m` flag lets an anchor hold, the `\s` beside it holds too, and the pattern holds
+# nothing the `u` flag reads otherwise.
+gates/tests.ts:45:129 Survived StringLiteral
+#
+# Order that depends on the file system: every caller sorts the files again; the sort is to be dropped.
+gates/pack.ts:50:10 Survived MethodExpression
+#
+# Clauses no lock path reaches once `resolve` and the trailing-slash check have read it; to be removed by
+# construction.
 src/lock/run.ts:699:30 Survived LogicalOperator
+src/lock/run.ts:699:30 Survived ConditionalExpression
 src/lock/run.ts:699:30 Survived LogicalOperator
 src/lock/run.ts:699:52 Survived StringLiteral
 src/lock/run.ts:699:57 Survived StringLiteral
 src/lock/run.ts:699:63 Survived StringLiteral
+#
+# Claimed equivalent while the home directory is absolute, so that the lock is: the shared parents' default is never
+# read; making them required removes it.
 src/lock/run.ts:844:95 Survived ArrayDeclaration
 src/lock/run.ts:901:80 Survived ArrayDeclaration
+#
+# Claimed equivalent: an ended claim returns the same code on the next check; a key that is only compared; listeners
+# never read again once the promise settled.
 src/lock/run.ts:1362:35 Survived BlockStatement
 src/lock/run.ts:1561:98 Survived StringLiteral
-src/lock/settings.ts:158:18 NoCoverage StringLiteral
 src/lock/sleep.ts:25:5 Survived CallExpression
+#
+# Reachable only when another process removes or changes a file between two calls of one synchronous step, which no
+# seam of the tests can stage yet.
+src/lock/files.ts:23:23 Survived ObjectLiteral
+src/lock/files.ts:23:32 Survived BooleanLiteral
 src/lock/state.ts:302:70 Survived ObjectLiteral
 src/lock/state.ts:302:88 Survived BooleanLiteral
+src/lock/places.ts:209:9 Survived ConditionalExpression
+src/lock/places.ts:209:29 Survived BlockStatement
+src/lock/places.ts:219:26 Survived ObjectLiteral
+src/lock/places.ts:219:44 Survived BooleanLiteral
+#
+# Reachable only by a read that returns fewer bytes than asked, which the real file system does not give for a small
+# regular file and no seam of the tests stages yet.
+src/lock/places.ts:85:20 Survived UnaryOperator
+src/lock/places.ts:85:37 Survived ConditionalExpression
+src/lock/places.ts:85:37 Survived EqualityOperator
+#
+# Claimed equivalent: past the text's end, `charAt` gives the empty string, which `BLANK` never matches.
+src/lock/policy-files.ts:56:12 Survived ConditionalExpression
+src/lock/policy-files.ts:56:12 Survived EqualityOperator
