@@ -47,6 +47,34 @@ function envAt(at: string): Record<string, string> {
   return { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: at };
 }
 
+/** Every usage refusal the launcher gives, each by its arguments and the variables beside them. */
+const REFUSALS: readonly (readonly [readonly string[], Readonly<Record<string, string>>])[] = [
+  [["--bogus", "true"], {}],
+  [["true"], { MACHINE_GATE_CLASS: "quick" }],
+  [["--light", "--heavy", "true"], {}],
+  [["--gpu", "--gpu", "true"], {}],
+  [["--light", "--reserve", "7", "--for", "1h"], {}],
+  [["--reserve", "x", "--for", "1h"], {}],
+  [["--reserve", "7", "--for", "5h"], {}],
+  [["true"], { MACHINE_GATE_POLL: "0" }],
+];
+
+/**
+ * The time a test that builds the package and runs the result may take, in ms: a run of the TypeScript compiler, then
+ * one or two starts of the built entry. Measured on 2026-12-26 at 745 ms at most locally (one worker, Node 22.23.4) and
+ * 3234 ms at most on CI's macOS runner under Node 22.18.0 (46 test files on parallel workers); 10000 ms holds 3.1 times
+ * the slowest.
+ */
+const BUILD_MS = 10_000;
+
+/**
+ * The time one start of the real launcher may take, in ms, under a loaded runner: a start is a shell, Node and the
+ * entry's modules. Measured on 2026-12-26 at 115 ms a start locally (one worker, Node 22.23.4) and at 368 ms on CI's
+ * macOS runner under Node 22.18.0 (46 test files on parallel workers), 214 ms under 26.15.1; 1250 ms holds 3.4 times
+ * the slowest of those.
+ */
+const START_MS = 1250;
+
 describe("the real entry", () => {
   it("prints its usage for --help, exit 0, nothing on stderr, the launcher's own path in its first line", () => {
     const at = home();
@@ -61,17 +89,7 @@ describe("the real entry", () => {
   });
 
   it("gives every usage refusal one line whose hint, run by a shell as written, prints the usage", () => {
-    const refusals: readonly (readonly [readonly string[], Readonly<Record<string, string>>])[] = [
-      [["--bogus", "true"], {}],
-      [["true"], { MACHINE_GATE_CLASS: "quick" }],
-      [["--light", "--heavy", "true"], {}],
-      [["--gpu", "--gpu", "true"], {}],
-      [["--light", "--reserve", "7", "--for", "1h"], {}],
-      [["--reserve", "x", "--for", "1h"], {}],
-      [["--reserve", "7", "--for", "5h"], {}],
-      [["true"], { MACHINE_GATE_POLL: "0" }],
-    ];
-    const followed = refusals.map(([args, extra]) => {
+    const followed = REFUSALS.map(([args, extra]) => {
       const at = home();
       const ran = spawnSync("/bin/sh", [LAUNCHER, ...args], { env: { ...envAt(at), ...extra }, encoding: "utf8" });
       const hint = /\(see: (.+)\)\n$/u.exec(ran.stderr)?.[1] ?? "";
@@ -80,8 +98,9 @@ describe("the real entry", () => {
       return [args.join(" "), ran.status, ran.stderr.split("\n").length, again.status, again.stdout.split("\n")[0]];
     });
     const usage = `usage: ${LAUNCHER} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`;
-    expect(followed).toStrictEqual(refusals.map(([args]) => [args.join(" "), 2, 2, 0, usage]));
-  });
+    expect(followed).toStrictEqual(REFUSALS.map(([args]) => [args.join(" "), 2, 2, 0, usage]));
+    // Each refusal starts the launcher twice: once refused, once as its hint says.
+  }, REFUSALS.length * 2 * START_MS);
 
   it("runs a command through the real lock, bounds that admit at once, exit 0, its output passed on and nothing of the lock left", () => {
     const at = home();
@@ -97,7 +116,7 @@ describe("the real entry", () => {
     expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);
     const ran = spawnSync(process.execPath, [join(at, "dist", "cli", "bin.js"), "kiln", "--help"], { env: envAt(at), encoding: "utf8" });
     expect([ran.status, ran.stdout.split("\n")[0], ran.stderr]).toStrictEqual([0, usageLine("kiln"), ""]);
-  });
+  }, BUILD_MS);
 
   it("loads before its guard only the line's writer, which loads only the escaper, every other module inside the try", () => {
     const at = home();
@@ -108,7 +127,7 @@ describe("the real entry", () => {
       ["../escaped.js"],
       [],
     ]);
-  });
+  }, BUILD_MS);
 
   it("fails closed when a module of the built entry is missing: one line, its path escaped, exit 2, the command not run, no stack trace", () => {
     const at = home();
@@ -123,7 +142,7 @@ describe("the real entry", () => {
     const lines = ran.stderr.split("\n");
     const shown = missing.replace("\u001b", "\\u001b");
     expect([ran.status, ran.stdout, lines.length, lines[1], ran.stderr.includes("\u001b"), lines[0]?.startsWith(`error: machine-gate: the lock program cannot load: Cannot find module '${shown}'`), lines[0]?.endsWith("; the command was not run"), readdirSync(join(at, "work"))]).toStrictEqual([2, "", 2, "", false, true, true, []]);
-  });
+  }, BUILD_MS);
 
   it("exits 0 with nothing on stderr when its reader closes standard output, as --help | head does", async () => {
     const at = home();

@@ -7,6 +7,13 @@ import { strayTests } from "../gates/tests.ts";
 /** The package's root. */
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
+/**
+ * The time the test reading every source of the tree may take, in ms. Measured on 2026-12-26 at 702 ms locally (one
+ * worker, Node 22.23.4) and 3703 ms on CI's macOS runner under Node 22.18.0 (46 test files on parallel workers);
+ * 12000 ms holds 3.2 times the slower.
+ */
+const TREE_MS = 12_000;
+
 describe("the test files", () => {
   it("refuse a test outside test/ or named otherwise, and a file under test/ no test reaches, helpers of helpers kept", () => {
     const files = new Map([
@@ -75,5 +82,5 @@ describe("the test files", () => {
     // The control: the tree holds tests and helpers for the gate to see.
     expect([files.has("test/tests.test.ts"), files.has("test/machine.ts")]).toStrictEqual([true, true]);
     expect(strayTests(files)).toStrictEqual([]);
-  });
+  }, TREE_MS);
 });
