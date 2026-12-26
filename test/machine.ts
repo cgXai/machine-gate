@@ -244,7 +244,7 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
     home: join(dir, "home"),
     state: `${lock}.state`,
     // The invented project's settings file, whose prefix is the variables' below.
-    env: { MACHINE_GATE_SETTINGS: under.file, [`${prefix}LOCK`]: lock, [`${prefix}POLL`]: "5", [`${prefix}LOAD_CEILING_FILE`]: join(dir, "maxload"), [`${prefix}MEMORY_FLOOR_FILE`]: join(dir, "minmem"), [`${prefix}DISK_FLOOR_FILE`]: join(dir, "mindisk"), [`${prefix}LIGHT_SLOTS_FILE`]: join(dir, "lightslots"), KEPT: "yes", DROPPED: undefined },
+    env: { MACHINE_GATE_SETTINGS: under.file, [`${prefix}LOCK`]: lock, [`${prefix}POLL`]: "5", [`${prefix}LOAD_CEILING_FILE`]: join(dir, "maxload"), [`${prefix}MEMORY_FLOOR_FILE`]: join(dir, "minmem"), [`${prefix}DISK_FLOOR_FILE`]: join(dir, "mindisk"), [`${prefix}LIGHT_SLOTS_FILE`]: join(dir, "lightslots"), [`${prefix}HEAVY_SLOTS_FILE`]: join(dir, "heavyslots"), KEPT: "yes", DROPPED: undefined },
     prefix,
     script: under.script,
     writeRefusals: [],

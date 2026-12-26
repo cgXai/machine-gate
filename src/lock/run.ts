@@ -54,7 +54,7 @@ import { livesBy, type Child, type Reading } from "./child.ts";
 import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
 import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
-import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
+import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, heavySlotsReader, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
 import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, variable as prefixed, type Settings, type Variable } from "./settings.ts";
 import { directoryState, type Edit, type Snapshot, type State } from "./state.ts";
 import { idleShare, MACOS_BUNDLE, percentOf, shareOf, type Idleness } from "./idle-app.ts";
@@ -733,6 +733,8 @@ export function settingsOf(
   readonly floorFile: string | undefined;
   readonly diskFile: string | undefined;
   readonly slotsFile: string | undefined;
+  /** The heavy slots' file, if any. */
+  readonly heavyFile: string | undefined;
   readonly stateDir: string;
   readonly sharedPollMs: number;
   readonly readTimeoutMs: number;
@@ -756,6 +758,7 @@ export function settingsOf(
     floorFile: read("MEMORY_FLOOR_FILE") ?? settings.memoryFloorFile,
     diskFile: read("DISK_FLOOR_FILE") ?? settings.diskFloorFile,
     slotsFile: read("LIGHT_SLOTS_FILE") ?? settings.lightSlotsFile,
+    heavyFile: read("HEAVY_SLOTS_FILE") ?? settings.heavySlotsFile,
     // One store per lock: the settings' beside the settings' lock, else beside the lock the variable names, unless set (`settingUsage`).
     stateDir: read("STATE_DIR") ?? (lock === settings.lock ? (settings.stateDir ?? `${lock}.state`) : `${lock}.state`),
     sharedPollMs: settings.sharedPollMs,
@@ -880,7 +883,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   // `granted` holds `first` when the command line gave one, and nothing otherwise, as the ticket takes it.
   const { runClass, name, args: commandArgs, gpu = false, first } = parsed;
   const command = [name, ...commandArgs];
-  const { lock, pollMs, calm, disturbersFile, disturbersRequired, ceilingFile, floorFile, diskFile, slotsFile, stateDir, sharedPollMs, readTimeoutMs } = settingsOf(io.env, settings);
+  const { lock, pollMs, calm, disturbersFile, disturbersRequired, ceilingFile, floorFile, diskFile, slotsFile, heavyFile, stateDir, sharedPollMs, readTimeoutMs } = settingsOf(io.env, settings);
   /**
    * How a tolerated app is judged idle: the one detector, under the active mode's share, read at each admission poll
    * only, so that a measure's guard keeps the mode it was admitted under.
@@ -1011,6 +1014,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   const floor = overridden(settings.name, floorFile, (path) => floorReader(settings.name, path));
   const diskFloor = overridden(settings.name, diskFile, (path) => diskFloorReader(settings.name, path));
   const lightSlots = overridden(settings.name, slotsFile, (path) => lightSlotsReader(settings.name, path));
+  const heavySlots = overridden(settings.name, heavyFile, (path) => heavySlotsReader(settings.name, path));
   /** Whether the waiting line's reason changed since it was last said (`saidKey`): said once, and again at each change, never per poll. */
   const sayWait = onChange();
   /**
@@ -1414,7 +1418,10 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       const count = lightSlots(current.lightSlots);
       // The light slots a run may take now: the first ones the slots file allows.
       const allowed = at.slots.slice(0, count.value);
-      for (const bound of [most, least, room, count]) {
+      // The heavy places a heavy run may take now: the lock, and a second one only while the heavy slots' file says 2.
+      const heavies = heavySlots(settings.heavySlots);
+      const heavyAllowed = at.heavy.slice(0, heavies.value);
+      for (const bound of [most, least, room, count, heavies]) {
         if (bound.said !== undefined) {
           io.err(`${bound.said}\n`);
         }
@@ -1443,6 +1450,15 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           }
           if (lights) {
             wait = { kind: "lights", why: "a light run is going" };
+          } else {
+            // A heavy run on a second place holds a measure back as the lock's holder does: its room is the whole machine.
+            const others = await at.othersHeavyRun();
+            if (typeof others === "object") {
+              return notAPlace(others.place, others.refused);
+            }
+            if (others) {
+              wait = { kind: "held", why: "a heavy run is going" };
+            }
           }
         }
       } else {
@@ -1539,20 +1555,31 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           // Every slot it may take is held: said as such, since the lock's holder is not what it waits for.
           wait ??= { kind: "held", why: `${String(allowed.length)} of ${String(allowed.length)} light slots are taken` };
         } else {
-          if (!made(lock)) {
-            const lockRefused = await at.reap(lock);
-            if (lockRefused !== undefined) {
-              return notAPlace(lock, lockRefused);
+          // A measure takes the lock alone; a heavy run the first heavy place free of those the file allows now.
+          for (const place of runClass === "measure" ? [lock] : heavyAllowed) {
+            if (made(place)) {
+              // A second heavy place is made beside the lock's holder, so a measure that came meanwhile is seen here, as a light slot's is.
+              const door = place === lock ? undefined : at.measureWaits(io.pid);
+              if (door !== undefined) {
+                remove(place);
+                wait = DOOR_SAID[door];
+                break;
+              }
+              if (gpu && !made(at.gpu)) {
+                remove(place);
+                const gpuHeldRefused = await at.reap(at.gpu);
+                if (gpuHeldRefused !== undefined) {
+                  return notAPlace(at.gpu, gpuHeldRefused);
+                }
+                wait = { kind: "gpu", why: "a GPU run is going" };
+                break;
+              }
+              return await hold(place);
             }
-          } else if (gpu && !made(at.gpu)) {
-            remove(lock);
-            const gpuHeldRefused = await at.reap(at.gpu);
-            if (gpuHeldRefused !== undefined) {
-              return notAPlace(at.gpu, gpuHeldRefused);
+            const placeRefused = await at.reap(place);
+            if (placeRefused !== undefined) {
+              return notAPlace(place, placeRefused);
             }
-            wait = { kind: "gpu", why: "a GPU run is going" };
-          } else {
-            return await hold(lock);
           }
         }
       }

@@ -96,8 +96,8 @@ refused (exit 2), and so is `--help` among other words; a command that itself op
 | Class | Runs beside | Meant for |
 |---|---|---|
 | `--light` | up to `light_slots` light runs (2 by default, 1 to 8), beside one heavy run | lint, one package's tests, a type check |
-| `--heavy` | the light runs; one heavy run at a time | full test suites, large builds, mutation testing |
-| `--measure` | nothing: it takes the place heavy runs take, so it waits until no heavy and no light run is going | benchmarks and timings that need a quiet machine |
+| `--heavy` | the light runs; one heavy run at a time, or two while the file `heavy_slots_file` names says 2 | full test suites, large builds, mutation testing |
+| `--measure` | nothing: it takes the place the first heavy run takes, so it waits until no heavy and no light run is going | benchmarks and timings that need a quiet machine |
 
 - **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless a
   priorities file ranks them (`priorities_file`, below). A light or heavy run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
@@ -237,6 +237,8 @@ twice.
 | `disk_floor_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/disk-floor` | no | none: no file |
 | `light_slots` | whole number | `2` | a count of light slots from 1 to 8 | `3` | yes | our choice: two short checks beside one heavy run |
 | `light_slots_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/light-slots` | no | none: no file |
+| `heavy_slots` | whole number | `1` | a count of heavy slots, 1 or 2 | `2` | no | our choice: one heavy run at a time; a second only on a quiet machine, by a file a governor writes |
+| `heavy_slots_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/heavy-slots` | no | none: no file |
 | `disturbers_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/machine-gate/disturbers` | no | none: no disturbers |
 | `calm_process` | text | none | a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>) | `Backup Agent` | no | none: no calm process |
 | `tolerate` | names | none | a list of process names, separated by commas, each given once, each as a process is (calm_process) | `Media Player, Chat` | yes | none: no app tolerated |
@@ -310,6 +312,7 @@ only.
 | `<prefix>MEMORY_FLOOR_FILE` | The memory floor's file, in place of the settings' |
 | `<prefix>DISK_FLOOR_FILE` | The disk floor's file, in place of the settings' |
 | `<prefix>LIGHT_SLOTS_FILE` | The light slots' file, in place of the settings' |
+| `<prefix>HEAVY_SLOTS_FILE` | The heavy slots' file, in place of the settings' |
 | `<prefix>DISTURBERS_FILE` | The disturbers file, in place of the settings' (it may then be missing) |
 | `<prefix>CALM_PROCESS` | One more process a measure waits on, in place of the settings' |
 <!-- settings-variables:end -->

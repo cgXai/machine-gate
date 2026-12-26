@@ -17,7 +17,7 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Child } from "./child.ts";
-import { MOST_LIGHT_SLOTS } from "./readings.ts";
+import { MOST_HEAVY_SLOTS, MOST_LIGHT_SLOTS } from "./readings.ts";
 import { reservedBy } from "./reservation.ts";
 
 /**
@@ -307,8 +307,14 @@ function older(path: string, now: number, ms: number): boolean {
 
 /** The places of the lock `lock`, and what they do. */
 export interface Places {
-  /** The exclusive lock. */
+  /** The exclusive lock: the first heavy place, and the one a measure takes. */
   readonly lock: string;
+  /**
+   * Every heavy place a run may hold, the lock first, as many as the heavy slots file may allow (MOST_HEAVY_SLOTS): a
+   * heavy run takes the first one free of those the file allows now, and a measure, the reaper and `holds` see them
+   * all, whatever the count now.
+   */
+  readonly heavy: readonly string[];
   /**
    * Every light slot a run may hold, as many as the slots file may allow (MOST_LIGHT_SLOTS): a run takes the first
    * ones the file allows now, and a measure, the reaper and `holds` see them all, whatever the count now.
@@ -329,19 +335,22 @@ export interface Places {
   readonly measureWaits: (own: number) => "reservation" | "measure" | undefined;
   /** Whether a light slot is held now, its stale ones reaped; a slot the lock did not make, by its path and why. */
   readonly lightsRun: () => Promise<boolean | { readonly place: string; readonly refused: string }>;
+  /** Whether a heavy place other than the lock is held now, its stale ones reaped; one the lock did not make, by its path and why. */
+  readonly othersHeavyRun: () => Promise<boolean | { readonly place: string; readonly refused: string }>;
   /**
    * The first of the lock's places that exists and is no directory this user owns (a link planted at its path, a file,
    * another user's directory), by its path and why; `undefined` when every one is sound. Read at each poll, before a
    * place is used, so that in a shared sticky directory a place replaced since is never followed.
    */
   readonly unowned: () => { readonly place: string; readonly refused: string } | undefined;
-  /** Whether `pid` holds the lock or a light slot that is not stale: alive, or crashed with its command still running. */
+  /** Whether `pid` holds a heavy place or a light slot that is not stale: alive, or crashed with its command still running. */
   readonly holds: (pid: number) => boolean;
 }
 
 /** The places of `lock`. */
 export function places(lock: string, io: PlacesIo): Places {
   const slots = Array.from({ length: MOST_LIGHT_SLOTS }, (_slot, index) => `${lock}.light.${String(index + 1)}`);
+  const heavy = [lock, ...Array.from({ length: MOST_HEAVY_SLOTS - 1 }, (_slot, index) => `${lock}.heavy.${String(index + 2)}`)];
   const room = `${lock}.measure`;
   const gpu = `${lock}.gpu`;
   const reaper = `${lock}.reap`;
@@ -428,15 +437,29 @@ export function places(lock: string, io: PlacesIo): Places {
     return holder === undefined ? older(dir, io.now(), STALE_MS) : !io.lives(holder);
   };
 
+  /** Whether one of `held` is held now, its stale ones reaped; one the lock did not make, by its path and why. */
+  const anyRun = async (held: readonly string[]): Promise<boolean | { readonly place: string; readonly refused: string }> => {
+    let busy = false;
+    for (const place of held) {
+      const refused = await reap(place);
+      if (refused !== undefined) {
+        return { place, refused };
+      }
+      busy ||= existsSync(place);
+    }
+    return busy;
+  };
+
   return {
     lock,
+    heavy,
     slots,
     room,
     gpu,
     stale,
     reap,
     unowned: () => {
-      for (const place of [lock, ...slots, room, gpu, reaper]) {
+      for (const place of [...heavy, ...slots, room, gpu, reaper]) {
         const found = lstatSync(place, { throwIfNoEntry: false });
         if (found !== undefined && (!found.isDirectory() || found.uid !== io.uid)) {
           return { place, refused: found.isDirectory() ? "is owned by another user" : "is no directory the lock made" };
@@ -473,17 +496,8 @@ export function places(lock: string, io: PlacesIo): Places {
       }
       return found;
     },
-    lightsRun: async () => {
-      let busy = false;
-      for (const slot of slots) {
-        const refused = await reap(slot);
-        if (refused !== undefined) {
-          return { place: slot, refused };
-        }
-        busy ||= existsSync(slot);
-      }
-      return busy;
-    },
-    holds: (pid) => [lock, ...slots].some((place) => holderOf(place) === pid && !stale(place)),
+    lightsRun: () => anyRun(slots),
+    othersHeavyRun: () => anyRun(heavy.slice(1)),
+    holds: (pid) => [...heavy, ...slots].some((place) => holderOf(place) === pid && !stale(place)),
   };
 }

@@ -30,7 +30,7 @@ import { IDLE_SHARE, tenthsOf } from "./idle-app.ts";
 import { READ_TIMEOUT_MS } from "./query.ts";
 import { absent } from "./places.ts";
 import { PRIORITY_RANGE, priorityOf } from "./policy-files.ts";
-import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING } from "./readings.ts";
+import { type Ceiling, ceilingOf, ceilingWell, HEAVY_SLOTS, inHundredths, LIGHT_SLOTS, MOST_HEAVY_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING } from "./readings.ts";
 import { hundredthsOf, milliseconds, percent, wholeAndFraction } from "./quantities.ts";
 import { ruleOf, type Rule } from "./rules.ts";
 
@@ -54,6 +54,7 @@ export const VARIABLE_DOCS = {
   MEMORY_FLOOR_FILE: "The memory floor's file, in place of the settings'",
   DISK_FLOOR_FILE: "The disk floor's file, in place of the settings'",
   LIGHT_SLOTS_FILE: "The light slots' file, in place of the settings'",
+  HEAVY_SLOTS_FILE: "The heavy slots' file, in place of the settings'",
   DISTURBERS_FILE: "The disturbers file, in place of the settings' (it may then be missing)",
   CALM_PROCESS: "One more process a measure waits on, in place of the settings'",
 } as const;
@@ -103,6 +104,10 @@ export interface Settings {
   readonly lightSlots: number;
   /** The file that overrides the light slots at each poll, if any. */
   readonly lightSlotsFile: string | undefined;
+  /** How many heavy runs may go at once, when no file overrides it. */
+  readonly heavySlots: number;
+  /** The file that overrides the heavy slots at each poll, if any. */
+  readonly heavySlotsFile: string | undefined;
   /** The file naming the processes a measure waits on (`disturbers.ts`), if any; it must exist when given. */
   readonly disturbersFile: string | undefined;
   /** One more process a measure waits on, if any. */
@@ -216,6 +221,7 @@ const KINDS = {
   number: { type: "number", range: "a number: digits, then at most one point and two digits", test: inHundredths },
   ceiling: { type: "number or off", range: `a load: digits, then at most one point and two digits; or ${NO_CEILING}, for no load bound, every run then started whatever the load, read or not`, test: ceilingWell },
   slots: { type: "whole number", range: `a count of light slots from 1 to ${String(MOST_LIGHT_SLOTS)}`, test: (value: string) => LIGHT_SLOTS.test(value) },
+  heavy: { type: "whole number", range: `a count of heavy slots, 1 or ${String(MOST_HEAVY_SLOTS)}`, test: (value: string) => HEAVY_SLOTS.test(value) },
   process: { type: "text", range: nameRange(), test: (value: string) => wrongWith(value, new Set()) === undefined },
   names: { type: "names", range: "a list of process names, separated by commas, each given once, each as a process is (calm_process)", test: (value: string) => namesWell(namesOf(value)) },
   path: { type: "path", range: "a path: absolute, under `~/`, or relative to the settings file's directory", test: (value: string) => !value.startsWith("~") || value === "~" || value.startsWith("~/") },
@@ -271,6 +277,8 @@ export const KEYS = {
   disk_floor_file: { field: "diskFloorFile", modal: false, kind: "path", fallback: undefined, example: "~/.local/state/acme-gate/disk-floor", basis: "none: no file" },
   light_slots: { field: "lightSlots", modal: true, kind: "slots", fallback: "2", example: "3", basis: "our choice: two short checks beside one heavy run" },
   light_slots_file: { field: "lightSlotsFile", modal: false, kind: "path", fallback: undefined, example: "~/.local/state/acme-gate/light-slots", basis: "none: no file" },
+  heavy_slots: { field: "heavySlots", modal: false, kind: "heavy", fallback: "1", example: "2", basis: "our choice: one heavy run at a time; a second only on a quiet machine, by a file a governor writes" },
+  heavy_slots_file: { field: "heavySlotsFile", modal: false, kind: "path", fallback: undefined, example: "~/.local/state/acme-gate/heavy-slots", basis: "none: no file" },
   disturbers_file: { field: "disturbersFile", modal: false, kind: "path", fallback: undefined, example: "~/.config/machine-gate/disturbers", basis: "none: no disturbers" },
   calm_process: { field: "calmProcess", modal: false, kind: "process", fallback: undefined, example: "Backup Agent", basis: "none: no calm process" },
   tolerate: { field: "tolerate", modal: true, kind: "names", fallback: undefined, example: "Media Player, Chat", basis: "none: no app tolerated" },
@@ -361,6 +369,8 @@ function settingsFrom(set: Texts, modes: ReadonlyMap<string, Mode> = new Map(), 
     diskFloorFile: at("diskFloorFile"),
     lightSlots: Number(sure("lightSlots")),
     lightSlotsFile: at("lightSlotsFile"),
+    heavySlots: Number(sure("heavySlots")),
+    heavySlotsFile: at("heavySlotsFile"),
     disturbersFile: at("disturbersFile"),
     calmProcess: at("calmProcess"),
     tolerate: at("tolerate"),

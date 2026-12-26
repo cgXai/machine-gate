@@ -626,6 +626,17 @@ describe("the waiting room, the slots and the holders", () => {
     writeFileSync(join(`${lock}.light.2`, "child"), '{"pid":10,"started":"s10"}');
     expect(held.holds(8)).toBe(false);
   });
+
+  it("are the lock and a second heavy place, each seen as held by its pid and as a place no other user may own", () => {
+    const lock = lockPath();
+    const { places: held } = at(lock, [11]);
+    expect(held.heavy).toStrictEqual([lock, `${lock}.heavy.2`]);
+    place(`${lock}.heavy.2`, { pid: "11" });
+    expect([held.holds(11), held.holds(12), held.unowned()]).toStrictEqual([true, false, undefined]);
+    rmSync(`${lock}.heavy.2`, { recursive: true });
+    writeFileSync(`${lock}.heavy.2`, "not a place");
+    expect(held.unowned()).toStrictEqual({ place: `${lock}.heavy.2`, refused: "is no directory the lock made" });
+  });
 });
 
 describe("absent", () => {

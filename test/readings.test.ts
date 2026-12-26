@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { parseSettings } from "../src/lock/settings.ts";
-import { ceilingGiven, ceilingOf, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, MEMORY_QUERY, MOST_LIGHT_SLOTS, NO_CEILING, outside, PATH_SHOWN, squeezed } from "../src/lock/readings.ts";
+import { ceilingGiven, ceilingOf, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, heavySlotsReader, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, MEMORY_QUERY, MOST_HEAVY_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING, outside, PATH_SHOWN, squeezed } from "../src/lock/readings.ts";
 
 /** The name an invented project's settings give the lock, which every message carries. */
 const TOOL = "orchard-gate";
@@ -46,6 +46,7 @@ describe("each setting's file against its key", () => {
       ["load_ceiling", ceilingReader(TOOL, "/c")],
       ["disk_floor", diskFloorReader(TOOL, "/d")],
       ["light_slots", lightSlotsReader(TOOL, "/l")],
+      ["heavy_slots", heavySlotsReader(TOOL, "/h")],
     ] as const;
     // -1 is no value any reader gives, so a value read back as it means the file's text was ignored.
     const disagreements = pairs.flatMap(([key, read]) => corpus.filter((value) => value !== "" && ("settings" in parseSettings(`${key} = ${value}\n`, "/s", undefined)) !== (read(value, -1).value !== -1)).map((value) => `${key}: ${value}`));
@@ -61,16 +62,19 @@ describe("each setting's file against its key", () => {
     const ceiling = parsed("load_ceiling", "7.5");
     const disk = parsed("disk_floor", "12.25");
     const slots = parsed("light_slots", "3");
+    const heavy = parsed("heavy_slots", "2");
     expect([
       [floorReader(TOOL, "/m")("25", -1).value, typeof floor === "object" && floor !== null && "memoryFloorPercent" in floor ? floor.memoryFloorPercent : floor],
       [ceilingReader(TOOL, "/c")("7.5", -1).value, typeof ceiling === "object" && ceiling !== null && "loadCeiling" in ceiling ? ceiling.loadCeiling : ceiling],
       [diskFloorReader(TOOL, "/d")("12.25", -1).value, typeof disk === "object" && disk !== null && "diskFloorHundredths" in disk ? disk.diskFloorHundredths : disk],
       [lightSlotsReader(TOOL, "/l")("3", -1).value, typeof slots === "object" && slots !== null && "lightSlots" in slots ? slots.lightSlots : slots],
+      [heavySlotsReader(TOOL, "/h")("2", -1).value, typeof heavy === "object" && heavy !== null && "heavySlots" in heavy ? heavy.heavySlots : heavy],
     ]).toStrictEqual([
       [25, 25],
       [750, 750],
       [1225, 1225],
       [3, 3],
+      [2, 2],
     ]);
   });
 });
@@ -116,6 +120,16 @@ describe("the settings' files", () => {
     expect([read(String(MOST_LIGHT_SLOTS), 2).value, read(String(MOST_LIGHT_SLOTS + 1), 2).value]).toStrictEqual([MOST_LIGHT_SLOTS, 2]);
     for (const text of ["0", "9", "03", "2.5", "10", "four"]) {
       expect(lightSlotsReader(TOOL, "/s")(text, 2)).toStrictEqual({ value: 2, said: `${TOOL}: /s holds no count of light slots from 1 to 8 (${text}): ignored` });
+    }
+  });
+
+  it("hold the heavy slots' count to 1 or 2, so that a second heavy run is allowed only by the file's word", () => {
+    const read = heavySlotsReader(TOOL, "/h");
+    expect([read("1", 2).value, read("2\n", 1).value]).toStrictEqual([1, 2]);
+    // The most it accepts is the places' count, and one more is refused.
+    expect([read(String(MOST_HEAVY_SLOTS), 1).value, read(String(MOST_HEAVY_SLOTS + 1), 1).value]).toStrictEqual([2, 1]);
+    for (const text of ["0", "3", "02", "1.5", "12", "two"]) {
+      expect(heavySlotsReader(TOOL, "/h")(text, 1)).toStrictEqual({ value: 1, said: `${TOOL}: /h holds no count of heavy slots, 1 or 2 (${text}): ignored` });
     }
   });
 

@@ -48,6 +48,8 @@ describe("the settings file's parser", () => {
       "disk_floor_file = /f/mindisk",
       "light_slots = 8",
       "light_slots_file = /f/slots",
+      "heavy_slots = 2",
+      "heavy_slots_file = /f/heavy",
       "disturbers_file = disturbers # x",
       "calm_process = calmapp",
       "tolerate = Some App,Other App ,  Third",
@@ -76,6 +78,8 @@ describe("the settings file's parser", () => {
       diskFloorFile: "/f/mindisk",
       lightSlots: 8,
       lightSlotsFile: "/f/slots",
+      heavySlots: 2,
+      heavySlotsFile: "/f/heavy",
       disturbersFile: "/s/disturbers # x",
       calmProcess: "calmapp",
       tolerate: "Some App, Other App, Third",
@@ -117,7 +121,7 @@ describe("the settings file's parser", () => {
     for (const [key] of keys) {
       expect([key, parseSettings(`${key} = ~/x\n`, "/s/lock.settings", undefined)]).toStrictEqual([key, { settings: defaults(undefined) }]);
     }
-    expect(keys.map(([key]) => key)).toStrictEqual(["state_dir", "memory_floor_file", "load_ceiling_file", "disk_floor_file", "light_slots_file", "disturbers_file", "priorities_file"]);
+    expect(keys.map(([key]) => key)).toStrictEqual(["state_dir", "memory_floor_file", "load_ceiling_file", "disk_floor_file", "light_slots_file", "heavy_slots_file", "disturbers_file", "priorities_file"]);
     expect([parseSettings("lock = ~/x\n", "/s/lock.settings", undefined), parseSettings("heartbeat_max_age = 1\nheartbeat_file = ~/x\n", "/s/lock.settings", undefined), parseSettings("hold_heavy_file = ~/x\n", "/s/lock.settings", undefined)]).toStrictEqual([
       { error: refused(1, "lock: a path under ~ needs a home, which the system's user database does not give") },
       { error: refused(2, "heartbeat_file: a path under ~ needs a home, which the system's user database does not give") },
@@ -309,6 +313,8 @@ describe("the settings file's defaults and place", () => {
       diskFloorFile: undefined,
       lightSlots: 2,
       lightSlotsFile: undefined,
+      heavySlots: 1,
+      heavySlotsFile: undefined,
       disturbersFile: undefined,
       calmProcess: undefined,
       tolerate: undefined,
@@ -399,11 +405,11 @@ describe("the settings' prefix", () => {
     // The variables that stand in for no key: the class flag's default, the two the lock sets for its command, the label.
     const unkeyed = ["CLASS", "HELD", "GPU", "SESSION"];
     expect([VARIABLES.filter((name) => !unkeyed.includes(name) && !Object.hasOwn(KEYS, name.toLowerCase())), unkeyed.filter((name) => Object.hasOwn(KEYS, name.toLowerCase()))]).toStrictEqual([[], []]);
-    expect(VARIABLES.filter((name) => !unkeyed.includes(name))).toStrictEqual(["LOCK", "STATE_DIR", "POLL", "LOAD_CEILING", "LOAD_CEILING_FILE", "MEMORY_FLOOR_FILE", "DISK_FLOOR_FILE", "LIGHT_SLOTS_FILE", "DISTURBERS_FILE", "CALM_PROCESS"]);
+    expect(VARIABLES.filter((name) => !unkeyed.includes(name))).toStrictEqual(["LOCK", "STATE_DIR", "POLL", "LOAD_CEILING", "LOAD_CEILING_FILE", "MEMORY_FLOOR_FILE", "DISK_FLOOR_FILE", "LIGHT_SLOTS_FILE", "HEAVY_SLOTS_FILE", "DISTURBERS_FILE", "CALM_PROCESS"]);
   });
 
   it("is the one the run's settings read each variable with, the same names under another prefix read as unset", () => {
-    const values: Readonly<Record<string, string>> = { LOCK: "/t/lock", STATE_DIR: "/t/state", POLL: "0.5", CALM_PROCESS: "calm", LOAD_CEILING_FILE: "/t/maxload", MEMORY_FLOOR_FILE: "/t/minmem", DISK_FLOOR_FILE: "/t/mindisk", LIGHT_SLOTS_FILE: "/t/slots", DISTURBERS_FILE: "/t/disturbers" };
+    const values: Readonly<Record<string, string>> = { LOCK: "/t/lock", STATE_DIR: "/t/state", POLL: "0.5", CALM_PROCESS: "calm", LOAD_CEILING_FILE: "/t/maxload", MEMORY_FLOOR_FILE: "/t/minmem", DISK_FLOOR_FILE: "/t/mindisk", LIGHT_SLOTS_FILE: "/t/slots", HEAVY_SLOTS_FILE: "/t/heavy", DISTURBERS_FILE: "/t/disturbers" };
     const under = (prefix: string): Record<string, string> => Object.fromEntries(Object.entries(values).map(([name, value]) => [`${prefix}${name}`, value]));
     const expected = {
       lock: "/t/lock",
@@ -415,6 +421,7 @@ describe("the settings' prefix", () => {
       floorFile: "/t/minmem",
       diskFile: "/t/mindisk",
       slotsFile: "/t/slots",
+      heavyFile: "/t/heavy",
       stateDir: "/t/state",
       sharedPollMs: 2000,
       readTimeoutMs: 10_000,
@@ -431,7 +438,7 @@ describe("the settings' prefix", () => {
   });
 
   it("reads the settings' thresholds, files and calm process when no variable overrides them", () => {
-    const set: Settings = { ...testgate, memoryFloorFile: "/f/minmem", loadCeilingFile: "/f/maxload", diskFloorFile: "/f/mindisk", lightSlotsFile: "/f/slots", disturbersFile: "/f/disturbers", calmProcess: "calm", pollMs: 500, sharedPollMs: 250, readTimeoutMs: 3000, idleTenths: 75 };
+    const set: Settings = { ...testgate, memoryFloorFile: "/f/minmem", loadCeilingFile: "/f/maxload", diskFloorFile: "/f/mindisk", lightSlotsFile: "/f/slots", heavySlotsFile: "/f/heavy", disturbersFile: "/f/disturbers", calmProcess: "calm", pollMs: 500, sharedPollMs: 250, readTimeoutMs: 3000, idleTenths: 75 };
     expect(settingsOf({}, set)).toStrictEqual({
       lock: "/h/.local/state/machine-gate/lock",
       pollMs: 500,
@@ -442,6 +449,7 @@ describe("the settings' prefix", () => {
       floorFile: "/f/minmem",
       diskFile: "/f/mindisk",
       slotsFile: "/f/slots",
+      heavyFile: "/f/heavy",
       stateDir: "/h/.local/state/machine-gate",
       sharedPollMs: 250,
       readTimeoutMs: 3000,
@@ -508,7 +516,7 @@ describe("the settings' documented schema", () => {
 
   it("gives every default its basis, a source, our choice or an estimate to check, and every key without one its meaning", () => {
     const unsaid = Object.entries(KEYS).filter(([, entry]) => !(entry.fallback === undefined ? /^none: ./u : /^(?:our choice: |estimate, to check: |the tool's name)/u).test(entry.basis));
-    expect([Object.keys(KEYS).length, unsaid]).toStrictEqual([25, []]);
+    expect([Object.keys(KEYS).length, unsaid]).toStrictEqual([27, []]);
   });
 
   it("lists in the README every refusal of the disturbers file, written from the one reason table", () => {
@@ -627,6 +635,8 @@ describe("an invented project's settings file", () => {
         diskFloorFile: undefined,
         lightSlots: 4,
         lightSlotsFile: undefined,
+        heavySlots: 1,
+        heavySlotsFile: undefined,
         disturbersFile: join(dir, "orchard.disturbers"),
         calmProcess: "Lantern Daemon",
         tolerate: undefined,
@@ -1228,6 +1238,8 @@ const FOUNDRY_READ: Settings = {
   diskFloorFile: "/tmp/foundry-run.mindisk",
   lightSlots: 2,
   lightSlotsFile: "/tmp/foundry-run.lightslots",
+  heavySlots: 1,
+  heavySlotsFile: undefined,
   disturbersFile: "/s/disturbers",
   calmProcess: undefined,
   tolerate: undefined,

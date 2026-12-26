@@ -239,6 +239,7 @@ describe("the settings", () => {
       floorFile: "/tmp/kiln.minmem",
       diskFile: "/tmp/kiln.mindisk",
       slotsFile: "/tmp/kiln.lightslots",
+      heavyFile: undefined,
       stateDir: "/h/.local/state/kiln",
       sharedPollMs: 2000,
       readTimeoutMs: 10_000,
@@ -263,7 +264,7 @@ describe("the settings", () => {
     }
     // The control: the variables these settings read are the ones a value changes them by, so that the loop above reached each.
     const read = VARIABLES.filter((variable) => JSON.stringify(kilnSettings({ HOME: "/h", KILN_LOCK: "/l", [`KILN_${variable}`]: given(variable) })) !== JSON.stringify(kilnSettings({ HOME: "/h", KILN_LOCK: "/l" })));
-    expect(read).toStrictEqual(["LOCK", "STATE_DIR", "POLL", "LOAD_CEILING_FILE", "MEMORY_FLOOR_FILE", "DISK_FLOOR_FILE", "LIGHT_SLOTS_FILE", "DISTURBERS_FILE", "CALM_PROCESS"]);
+    expect(read).toStrictEqual(["LOCK", "STATE_DIR", "POLL", "LOAD_CEILING_FILE", "MEMORY_FLOOR_FILE", "DISK_FLOOR_FILE", "LIGHT_SLOTS_FILE", "HEAVY_SLOTS_FILE", "DISTURBERS_FILE", "CALM_PROCESS"]);
   });
 
   it("read the settings' own lock, set explicitly, as the settings': its store, and another lock's store beside it", () => {
@@ -3434,8 +3435,8 @@ describe("run, the measure guard", () => {
     }
   });
 
-  it("never empties a directory of the user's at a place's path, heavy, light, a measure or the GPU slot, heavy or light: exit 2, one line, the command not run", async () => {
-    for (const [args, suffix] of [[["--heavy", "x"], ""], [["--light", "x"], ".light.1"], [["--measure", "x"], ".light.3"], [["--heavy", "--gpu", "x"], ".gpu"], [["--light", "--gpu", "x"], ".gpu"]] as const) {
+  it("never empties a directory of the user's at a place's path, heavy, light, a measure's light or second heavy place, or the GPU slot, heavy or light: exit 2, one line, the command not run", async () => {
+    for (const [args, suffix] of [[["--heavy", "x"], ""], [["--light", "x"], ".light.1"], [["--measure", "x"], ".light.3"], [["--measure", "x"], ".heavy.2"], [["--heavy", "--gpu", "x"], ".gpu"], [["--light", "--gpu", "x"], ".gpu"]] as const) {
       const fake = machine();
       const path = `${fake.lock}${suffix}`;
       mkdirSync(path, { recursive: true });
@@ -3850,5 +3851,116 @@ describe("onChange", () => {
   it("is true at a first key and at each change, false while the key stays", () => {
     const seen = onChange();
     expect(["a", "a", "b", "a", "a"].map(seen)).toStrictEqual([true, false, true, true, false]);
+  });
+});
+
+/** The places the runs of `fake` started in, as its log records them, in order. */
+function placesStarted(fake: Machine): unknown[] {
+  return readFileSync(join(fake.state, "log.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line): unknown => JSON.parse(line))
+    .filter((record): record is Record<string, unknown> => typeof record === "object" && record !== null && "event" in record && record.event === "started")
+    .map((record) => record["place"]);
+}
+
+/** Makes `place` of `fake` held by the live process `pid`. */
+function heldBy(fake: Machine, place: string, pid: number): void {
+  fake.started.set(pid, `s${String(pid)}`);
+  mkdirSync(place);
+  writeFileSync(join(place, "pid"), `${String(pid)}\n`);
+}
+
+describe("run, a second heavy slot", () => {
+  it("takes the second heavy place while the lock is held, only when the heavy slots' file says 2", async () => {
+    const fake = machine();
+    heldBy(fake, fake.lock, 7);
+    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    let inside = false;
+    const io: RunIo = {
+      ...fake.io,
+      start: (command, rest, env, tool) => {
+        inside = readFileSync(join(`${fake.lock}.heavy.2`, "pid"), "utf8") === "100\n";
+        const started = fake.io.start(command, rest, env, tool);
+        fake.end(0);
+        return started;
+      },
+    };
+    expect(await run(["p", "x"], io)).toBe(0);
+    expect([inside, placesStarted(fake), existsSync(`${fake.lock}.heavy.2`), existsSync(join(fake.lock, "pid")), fake.sleeps]).toStrictEqual([true, [`${fake.lock}.heavy.2`], false, true, []]);
+    expect(fake.commands).toStrictEqual([{ command: ["x"], held: `${fake.lock} 100` }]);
+  });
+
+  it("waits for the lock while the heavy slots' file is missing, says 1, or holds what is no count of heavy slots", async () => {
+    for (const text of [undefined, "1", "3", "02"]) {
+      const fake = machine();
+      heldBy(fake, fake.lock, 7);
+      if (text !== undefined) {
+        writeFileSync(join(dirname(fake.lock), "heavyslots"), `${text}\n`);
+      }
+      fake.steps.push(() => {
+        rmSync(fake.lock, { recursive: true, force: true });
+      });
+      expect(await runs(fake, ["x"])).toBe(0);
+      const ignored = text === "3" || text === "02" ? [`kiln-gate: ${join(dirname(fake.lock), "heavyslots")} holds no count of heavy slots, 1 or 2 (${text}): ignored`] : [];
+      expect([text, placesStarted(fake), waits(fake), fake.err.filter((line) => line.includes("heavy slots"))]).toStrictEqual([text, [fake.lock], [["held", "the places it may take are held"]], ignored]);
+      expect(existsSync(`${fake.lock}.heavy.2`)).toBe(false);
+    }
+  });
+
+  it("refuses a third heavy run: it waits while both heavy places are held, and takes the first one freed", async () => {
+    const fake = machine();
+    heldBy(fake, fake.lock, 7);
+    heldBy(fake, `${fake.lock}.heavy.2`, 8);
+    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    fake.steps.push(() => {
+      rmSync(`${fake.lock}.heavy.2`, { recursive: true, force: true });
+    });
+    expect(await runs(fake, ["x"])).toBe(0);
+    expect([placesStarted(fake), waits(fake), fake.sleeps.length]).toStrictEqual([[`${fake.lock}.heavy.2`], [["held", "the places it may take are held"]], 1]);
+  });
+
+  it("holds a measure back while the second heavy place is held, the lock free, whatever the file says now", async () => {
+    for (const text of ["2", "1"]) {
+      const fake = machine();
+      heldBy(fake, `${fake.lock}.heavy.2`, 8);
+      writeFileSync(join(dirname(fake.lock), "heavyslots"), `${text}\n`);
+      fake.steps.push(() => {
+        rmSync(`${fake.lock}.heavy.2`, { recursive: true, force: true });
+      });
+      expect(await runs(fake, ["--measure", "x"])).toBe(0);
+      expect([text, placesStarted(fake), waits(fake)[0]]).toStrictEqual([text, [fake.lock], ["held", "a heavy run is going"]]);
+    }
+  });
+
+  it("gives the second heavy place back when a measure entered the room as it took it", async () => {
+    const fake = machine();
+    heldBy(fake, fake.lock, 7);
+    // Its start time beside its pid, so that the run reads the holder by identifying it.
+    writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
+    writeFileSync(join(dirname(fake.lock), "heavyslots"), "2\n");
+    fake.started.set(8, "s8");
+    let once = true;
+    // The lock's holder is read as the run reaps the lock, after its first look at the room and before it checks again holding the second place.
+    fake.onIdentify.set(7, () => {
+      if (once) {
+        once = false;
+        mkdirSync(`${fake.lock}.measure`, { recursive: true });
+        writeFileSync(join(`${fake.lock}.measure`, "8"), "");
+      }
+    });
+    fake.steps.push(() => {
+      rmSync(join(`${fake.lock}.measure`, "8"), { force: true });
+    });
+    expect(await runs(fake, ["x"])).toBe(0);
+    expect([waits(fake), placesStarted(fake), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[["measure", "a measure waits"]], [`${fake.lock}.heavy.2`], false]);
+  });
+
+  it("refuses a call inside the second heavy place it holds", async () => {
+    const fake = machine();
+    heldBy(fake, `${fake.lock}.heavy.2`, 42);
+    fake.env["KILN_HELD"] = `${fake.lock} 42`;
+    expect(await runs(fake, ["x"])).toBe(2);
+    expect([fake.err, fake.commands]).toStrictEqual([["error: kiln-gate: already inside a held lock (pid 42); run the command itself (see: x)"], []]);
   });
 });
