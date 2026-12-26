@@ -1293,8 +1293,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       if (interrupted !== undefined) {
         return endedWaiting(interrupted);
       }
-      // The command's environment: the holder added, the GPU's marker only for a GPU run (never one inherited), and the
-      // name a delegator passes on removed.
+      // The command's environment: the holder added, and the GPU's marker only for a GPU run (never one inherited).
       const passed = Object.fromEntries(Object.entries(io.env).filter((pair): pair is [string, string] => pair[1] !== undefined && pair[0] !== prefixed(settings, "GPU")));
       const child = io.start(name, commandArgs, { ...passed, [prefixed(settings, "HELD")]: `${lock} ${String(io.pid)}`, ...(gpu ? { [prefixed(settings, "GPU")]: `${at.gpu} ${String(io.pid)}` } : {}) }, settings.name);
       started = child;

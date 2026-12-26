@@ -450,7 +450,7 @@ describe("a run under a settings file", () => {
     expect([fake.err, fake.commands, events(fake)]).toStrictEqual([[`error: machine-gate: ${file}:2: unknown key 'load'; the command was not run`], [], []]);
   });
 
-  it("reads every variable with its prefix: the class, the session, the ceiling, the holder, the GPU's marker and the delegator's name", async () => {
+  it("reads every variable with its prefix: the class, the session, the ceiling, the holder and the GPU's marker, another prefix's left alone", async () => {
     const fake = machine();
     const dir = dirname(fake.lock);
     const file = join(dir, "test.settings");
