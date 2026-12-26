@@ -328,6 +328,13 @@ export interface Hooks {
   readonly sharedParents: readonly string[];
 }
 
+/**
+ * The words of the bound in a wait's log key when no bound of the machine decided it. A constant of the module, so that
+ * its disable sits outside every block a mutant copies whole.
+ */
+// Stryker disable next-line StringLiteral: the key only goes to logWait, which compares keys; any constant in place of the empty part keeps the keys of a wait found above or of no bound equal or apart alike, and none of them meets a key of a bound's words, which opens with no kind and names a bound; equivalent.
+const NO_BOUND_WORDS = "";
+
 /** No policy at all: no sweep, no command of its own, no turn, every run of equal priority, no shared directory. */
 export const INERT_HOOKS: Hooks = { sharedParents: [] };
 
@@ -1555,8 +1562,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       const machineWait = machine === undefined ? undefined : { kind: machine, why: waitWords(machine, readings[machine]) };
       const waiting = wait ?? machineWait ?? { kind: "held", why: WAIT_SAID.held };
       // The log also records each move between the machine's bounds and its readings' words, which the line leaves unsaid.
-      // Stryker disable next-line StringLiteral: the key only goes to logWait, which compares keys; any constant in place of the empty part keeps the keys of a wait found above or of no bound equal or apart alike, and none of them meets a key of a bound's words, which opens with no kind and names a bound; equivalent.
-      const boundWords = waiting === machineWait ? waiting.why : "";
+      const boundWords = waiting === machineWait ? waiting.why : NO_BOUND_WORDS;
       if (logWait(`${saidKey(wait)}/${String(machine)}/${boundWords}`)) {
         // The bound too, whatever kind won: a queue held by the load counts against the load's ceiling. A position
         // never read is left out, as JSON leaves out what is undefined.
