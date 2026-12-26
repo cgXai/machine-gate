@@ -168,6 +168,21 @@ describe("a reservation made", () => {
     expect([readdirSync(elsewhere), readFileSync(`${roomFile}.measure`, "utf8"), readFileSync(victim, "utf8"), readdirSync(`${planted}.measure`), fake.kept]).toStrictEqual([[], "notes", "mine", [], []]);
   });
 
+  it("refuses a room another user owns, exit 2, nothing written", () => {
+    const lock = lockPath();
+    mkdirSync(`${lock}.measure`, { mode: 0o700 });
+    const fake = machine(new Map([[42, { kind: "found", child: { pid: 42, started: STARTED } }]]));
+    // The room is this test's; the run believes it is another user, so the room is one the lock did not make for it.
+    const io: ReserveIo = { ...fake.io, uid: statSync(`${lock}.measure`).uid + 1 };
+    expect(reserve(TOOL, "p", ["--reserve", "42", "--for", "1h"], lock, 100, 5000, io)).toBe(2);
+    expect([fake.said, readdirSync(`${lock}.measure`), existsSync(`${lock}.reserving.100`), fake.kept]).toStrictEqual([
+      [`error: orchard-gate: ${lock}.measure is no directory the lock made: left alone; no reservation made\n`],
+      [],
+      false,
+      [],
+    ]);
+  });
+
   it("makes its room for this user alone, and says a write it cannot make for another reason in one line, exit 1, nothing made", () => {
     const fake = machine(new Map([[42, { kind: "found", child: { pid: 42, started: STARTED } }]]));
     const lock = lockPath();

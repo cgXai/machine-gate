@@ -3,9 +3,10 @@
  * the floors, the priorities file and its urgent tier, and the list of prefixes heavy runs may start under.
  */
 
-import { readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { MUTEX_MS } from "../src/lock/run.ts";
 import { foreign, logged, machine, queued, runs, START, waits, type Machine } from "./machine.ts";
 
 /** The waiting line's readings on a machine at rest, the memory floor at `floor`. */
@@ -199,6 +200,58 @@ describe("the hold list of heavy runs", () => {
     }
     return { fake, file, dir };
   }
+
+  /** Plants another run's mutex in the store of `fake`, fresh for the whole span the store allows from now. */
+  function foreignMutex(fake: Machine): void {
+    mkdirSync(join(fake.state, "mutex"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(fake.state, "mutex", "expires"), `${String(fake.io.now() + MUTEX_MS)} other`);
+  }
+
+  it("never changes the store for a run held out before it ever queued, a busy store included", async () => {
+    const { fake } = holding("/elsewhere\n");
+    foreignMutex(fake);
+    fake.steps.push(() => {
+      fake.signal?.(143);
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(143);
+    expect([fake.pauses, fake.err.at(-1), fake.commands.length]).toStrictEqual([[], "kiln-gate: ended by a signal while it waited; the command was not run", 0]);
+  });
+
+  it("leaves the queue once when held out, and has nothing left to take out at its end", async () => {
+    const { fake, file, dir } = holding("");
+    writeFileSync(file, `${dir}\n`);
+    fake.readings.free = "10";
+    fake.steps.push(
+      () => {
+        writeFileSync(file, "/elsewhere\n");
+      },
+      () => {
+        // Its ticket left at the poll before: a store busy now changes nothing for it.
+        foreignMutex(fake);
+        fake.signal?.(143);
+      },
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(143);
+    expect([fake.pauses, readdirSync(join(fake.state, "queue"))]).toStrictEqual([[], []]);
+  });
+
+  it("keeps its ticket to take out again when the store was busy as it was held out, and takes it out at its end", async () => {
+    const { fake, file, dir } = holding("");
+    writeFileSync(file, `${dir}\n`);
+    fake.readings.free = "10";
+    fake.steps.push(
+      () => {
+        writeFileSync(file, "/elsewhere\n");
+        foreignMutex(fake);
+      },
+      () => {
+        rmSync(join(fake.state, "mutex"), { recursive: true });
+        fake.signal?.(143);
+      },
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(143);
+    expect([readdirSync(join(fake.state, "queue")), fake.pauses]).toStrictEqual([[], []]);
+  });
 
   it("lets a heavy run start under a prefix it lists, its own directory or one above it", async () => {
     for (const prefix of ["dir", "parent"] as const) {

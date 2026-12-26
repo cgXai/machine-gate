@@ -734,6 +734,15 @@ describe("run", () => {
     expect(statSync(store).mode & 0o777).toBe(0o700);
   });
 
+  it("makes a store nested in directories that do not exist yet, and uses one that exists, when the lock lies in it", async () => {
+    const fake = machine();
+    const store = join(dirname(fake.lock), "deep", "own-store");
+    fake.env["KILN_LOCK"] = join(store, "lock");
+    fake.env["KILN_STATE_DIR"] = store;
+    expect(existsSync(dirname(store))).toBe(false);
+    expect([await runs(fake, ["--light", "x"]), await runs(fake, ["--light", "x"]), statSync(store).mode & 0o777, fake.commands.length]).toStrictEqual([0, 0, 0o700, 2]);
+  });
+
   it("passes no GPU marker on without --gpu, not even one its environment holds, and takes no GPU slot", async () => {
     const fake = machine();
     fake.env["KILN_GPU"] = `${fake.lock}.gpu 1`;
@@ -1220,6 +1229,35 @@ describe("run", () => {
     expect(JSON.parse(readFileSync(join(fake.state, "queue", "again.json"), "utf8"))).toStrictEqual(foreign("again", 56, "light"));
   });
 
+  it("keeps a ticket written again by a live waiter of the same pid, started again, released only as it was read", async () => {
+    const fake = machine();
+    queued(fake, foreign("again", 55, "light"));
+    // Pid 55 is read gone: at that reading a new process of the same pid, started later, writes the ticket again.
+    const again = foreign("again", 55, "light", { waiter: { host: "host one", pid: 55, started: "restarted 55" } });
+    fake.onIdentify.set(55, () => {
+      fake.started.set(55, "restarted 55");
+      queued(fake, again);
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect(JSON.parse(readFileSync(join(fake.state, "queue", "again.json"), "utf8"))).toStrictEqual(again);
+  });
+
+  it("never reads its own waiter among the queue's, a ps the poll does not need", async () => {
+    const fake = machine();
+    let own = 0;
+    fake.onIdentify.set(SELF, () => {
+      own += 1;
+    });
+    // Waits one poll, so that its own ticket is in the queue at the second.
+    fake.readings.free = "10";
+    fake.steps.push(() => {
+      fake.readings.free = "50";
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    // Its own start time is read once, before the loop.
+    expect([own, fake.sleeps.length]).toStrictEqual([1, 1]);
+  });
+
   it("keeps the ticket of a waiter ps cannot read, and releases it once ps reads it gone", async () => {
     const fake = machine();
     fake.started.set(55, "start 55");
@@ -1668,6 +1706,54 @@ describe("run, its waits", () => {
       .filter((record): record is Record<string, unknown> => typeof record === "object" && record !== null && "event" in record && record.event === event);
   }
 
+  it("logs a queue's wait once while its position counts down", async () => {
+    const fake = machine();
+    fake.started.set(55, "start 55");
+    fake.started.set(56, "start 56");
+    queued(fake, foreign("ahead-1", 55, "heavy", { enqueuedAt: START - 3_600_000 }));
+    queued(fake, foreign("ahead-2", 56, "heavy", { enqueuedAt: START - 3_500_000 }));
+    fake.steps.push(
+      () => {
+        rmSync(join(fake.state, "queue", "ahead-1.json"));
+      },
+      () => {
+        rmSync(join(fake.state, "queue", "ahead-2.json"));
+      },
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([records(fake, "waiting").map((record) => [record["kind"], record["why"], record["ahead"]]), fake.sleeps.length]).toStrictEqual([[["queue", "2 queued ahead", 2]], 2]);
+  });
+
+  it("logs a wait again when its bound's words change, the bound the same: outside it, then unread", async () => {
+    const fake = machine();
+    let unread = false;
+    fake.readings.free = "5";
+    fake.steps.push(
+      () => {
+        unread = true;
+      },
+      () => {
+        unread = false;
+        fake.readings.free = "50";
+      },
+    );
+    const io: RunIo = {
+      ...fake.io,
+      env: fake.env,
+      query: (command, args, timeoutMs) => (unread && args.includes("/usr/bin/memory_pressure") ? NOT_STARTED : fake.io.query(command, args, timeoutMs)),
+      start: (command, rest, env, tool) => {
+        const started = fake.io.start(command, rest, env, tool);
+        fake.end(0);
+        return started;
+      },
+    };
+    expect(await run([fake.script, "--heavy", "x"], io, fake.hooks)).toBe(0);
+    expect(records(fake, "waiting").map((record) => [record["kind"], record["why"], record["bound"]])).toStrictEqual([
+      ["memory", "free memory under its floor", "memory"],
+      ["memory", "free memory unread (memory_pressure could not start (ENOENT))", "memory"],
+    ]);
+  });
+
   it("logs a wait once per change of its kind, with the readings and the bounds of that poll, and the queue's positions when it starts", async () => {
     const fake = machine();
     fake.readings.load = "20.5";
@@ -1822,6 +1908,25 @@ describe("run, a store it cannot write", () => {
     });
     const gone = systemError("ENOENT", "scandir", join(fake.state, "queue"));
     expect([await runs(fake, ["--heavy", "x"]), fake.commands, fake.err.at(-1)]).toStrictEqual([2, [], `error: kiln-gate: the store ${fake.state} cannot be written: ${gone.message}; the command was not run (see: ${fake.script} --help)`]);
+  });
+});
+
+describe("run, a store whose path is a loop of links", () => {
+  it("ends at a store whose path is a loop of links, exit 2, never making it again as a store that is gone", async () => {
+    const fake = machine();
+    fake.readings.free = "10";
+    fake.steps.push(() => {
+      rmSync(fake.state, { recursive: true, force: true });
+      symlinkSync(fake.state, fake.state);
+    });
+    const loop = systemError("ELOOP", "scandir", join(fake.state, "queue"));
+    // The path reads as absent, though it is not gone: the case where only the fault's own code tells the two apart.
+    expect([await runs(fake, ["--heavy", "x"]), fake.commands, fake.err.at(-1), existsSync(fake.state)]).toStrictEqual([
+      2,
+      [],
+      `error: kiln-gate: the store ${fake.state} cannot be written: ${loop.message}; the command was not run (see: ${fake.script} --help)`,
+      false,
+    ]);
   });
 });
 
@@ -3448,6 +3553,94 @@ describe("run, the measure guard", () => {
     expect([code, seen]).toStrictEqual([0, [0o700, 0o600, 0o700]]);
   });
 
+  it("writes every file of its place for this user alone, the command's start time too", async () => {
+    const fake = machine();
+    const mask = process.umask(0o022);
+    try {
+      // The emulation first: a file written with no mode is readable by others under this mask.
+      const control = join(dirname(fake.lock), "control");
+      writeFileSync(control, "");
+      expect(statSync(control).mode & 0o777).toBe(0o644);
+      const seen: (readonly [string, number])[] = [];
+      const io: RunIo = {
+        ...fake.io,
+        env: fake.env,
+        // Read at the load the `started` record asks for, after the command's start time is written.
+        query: (command, args, timeoutMs) => {
+          if (existsSync(join(fake.lock, "child")) && seen.length === 0) {
+            for (const name of ["holder", "pid", "command", "class", "child"]) {
+              seen.push([name, statSync(join(fake.lock, name)).mode & 0o777]);
+            }
+          }
+          return fake.io.query(command, args, timeoutMs);
+        },
+        start: (command, rest, env, tool) => {
+          const started = fake.io.start(command, rest, env, tool);
+          fake.end(0);
+          return started;
+        },
+      };
+      expect(await run([fake.script, "--heavy", "x"], io, fake.hooks)).toBe(0);
+      expect(seen).toStrictEqual([
+        ["holder", 0o600],
+        ["pid", 0o600],
+        ["command", 0o600],
+        ["class", 0o600],
+        ["child", 0o600],
+      ]);
+    } finally {
+      process.umask(mask);
+    }
+  });
+
+  it("keeps its places while its command runs when it throws after the start, and gives them back at its end", async () => {
+    const fake = machine();
+    let thrown = (): void => undefined;
+    const threw = new Promise<void>((done) => {
+      thrown = done;
+    });
+    fake.onIdentify.set(CHILD, () => {
+      thrown();
+      throw new Error("ps gone");
+    });
+    // The command is not ended at its start: the test ends it after it looked.
+    const running = run([fake.script, "--heavy", "x"], { ...fake.io, env: fake.env }, fake.hooks);
+    await threw;
+    const heldWhileRunning = existsSync(fake.lock);
+    fake.end(0);
+    await expect(running).rejects.toStrictEqual(new Error("ps gone"));
+    expect([heldWhileRunning, existsSync(fake.lock)]).toStrictEqual([true, false]);
+  });
+
+  it("writes a measure's entry in the waiting room for this user alone", async () => {
+    const fake = machine();
+    const mask = process.umask(0o022);
+    try {
+      // The emulation first: a file written with no mode is readable by others under this mask.
+      const control = join(dirname(fake.lock), "control");
+      writeFileSync(control, "");
+      expect(statSync(control).mode & 0o777).toBe(0o644);
+      let mode = -1;
+      const code = await run(
+        [fake.script, "--measure", "x"],
+        {
+          ...fake.io,
+          env: fake.env,
+          start: (command, rest, env, tool) => {
+            mode = statSync(join(`${fake.lock}.measure`, String(SELF))).mode & 0o777;
+            const started = fake.io.start(command, rest, env, tool);
+            fake.end(0);
+            return started;
+          },
+        },
+        fake.hooks,
+      );
+      expect([code, mode]).toStrictEqual([0, 0o600]);
+    } finally {
+      process.umask(mask);
+    }
+  });
+
   it("knows a process by its executable alone, never by an argument or a directory that holds a disturber's or the lock's name: the listing asks ps for no argument", async () => {
     const heron = "/Applications/Heron Browser.app/Contents/MacOS/Heron Browser";
     for (const [comm, wait] of [
@@ -3643,6 +3836,12 @@ describe("the waiting line's key", () => {
   it("changes with the words of every kind's reason, the queue's countdown apart, which is no new reason", () => {
     const wrong = WAIT_KINDS.filter((kind) => (saidKey({ kind, why: "one reason" }) === saidKey({ kind, why: "another reason" })) !== (kind === "queue"));
     expect([wrong, saidKey({ kind: "queue", why: "2 queued ahead" }) === saidKey({ kind: "queue", why: "1 queued ahead" })]).toStrictEqual([[], true]);
+  });
+});
+
+describe("the waiting line's key, as it is written", () => {
+  it("is the kind and the words, the queue's by its kind alone, none for no reason, so that two kinds with the same words read apart", () => {
+    expect([saidKey(undefined), saidKey({ kind: "queue", why: "2 queued ahead" }), saidKey({ kind: "load", why: "same words" }), saidKey({ kind: "disk", why: "same words" })]).toStrictEqual(["/", "queue/", "load/same words", "disk/same words"]);
   });
 });
 

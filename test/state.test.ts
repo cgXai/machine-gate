@@ -98,6 +98,10 @@ describe("parseTicket", () => {
     const cases: readonly (readonly [unknown, string])[] = [
       [null, "not an object"],
       [[good], "not an object"],
+      ["ticket", "not an object"],
+      [5, "not an object"],
+      [true, "not an object"],
+      [undefined, "not an object"],
       [{ ...good, id: "a/b" }, "no valid id"],
       [{ ...good, id: 7 }, "no valid id"],
       [{ ...good, session: "" }, "no session"],
@@ -272,6 +276,55 @@ describe("directoryState", () => {
     expect(() => {
       state.append({ event: "lost" });
     }).toThrow(systemError("EISDIR", "open", join(dir, "log.jsonl")));
+  });
+
+  it("writes its log and its mutex for this user alone", () => {
+    const dir = root();
+    const mask = process.umask(0o022);
+    try {
+      // The emulation first: a file written with no mode is readable by others under this mask.
+      writeFileSync(join(dir, "control"), "");
+      expect(statSync(join(dir, "control")).mode & 0o777).toBe(0o644);
+      const store = directoryState(join(dir, "store"), () => 1000, 10_000);
+      store.append({ event: "x" });
+      const mutexMode = store.change(() => statSync(join(dir, "store", "mutex")).mode & 0o777);
+      expect([statSync(join(dir, "store", "log.jsonl")).mode & 0o777, mutexMode]).toStrictEqual([0o600, 0o700]);
+    } finally {
+      process.umask(mask);
+    }
+  });
+
+  it("closes the file of its mutex's time, leaving no file open after a change", () => {
+    const store = directoryState(root(), () => 1000, 10_000);
+    const open = (): number => readdirSync("/dev/fd").length;
+    const before = open();
+    expect([store.change(() => "changed"), store.change(() => "again"), open()]).toStrictEqual(["changed", "again", before]);
+  });
+
+  it("throws the write's own refusal when its mutex was removed before its cleanup, never the removal's", () => {
+    const dir = root();
+    const full = systemError("ENOSPC", "write");
+    const store = directoryState(dir, () => 1000, 10_000, () => {
+      // Another cleaner removed the store's own mutex as its time was written, then the disk filled.
+      for (const name of readdirSync(dir).filter((one) => one.startsWith("mutex."))) {
+        rmSync(join(dir, name), { recursive: true });
+      }
+      throw full;
+    });
+    expect(() => store.change(() => true)).toThrow(full);
+    expect(readdirSync(dir).sort()).toStrictEqual(["grants", "grants-used", "queue"]);
+  });
+
+  it("releases a ticket already gone as done, so that a run whose ticket another released leaves at once", () => {
+    const dir = root();
+    const store = directoryState(dir, () => 1000, 10_000);
+    expect([
+      store.change((_snapshot, edit) => {
+        edit.release("absent");
+        return true;
+      }),
+      readdirSync(join(dir, "queue")),
+    ]).toStrictEqual([true, []]);
   });
 
   it("leaves no mutex and no temporary file behind a change, a failing one included", () => {

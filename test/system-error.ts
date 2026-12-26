@@ -13,6 +13,7 @@ export const KNOWN = {
   EDQUOT: { errno: -constants.errno.EDQUOT, code: "UNKNOWN", words: "unknown error" },
   EIO: { errno: -5, code: "EIO", words: "i/o error" },
   EBADF: { errno: -9, code: "EBADF", words: "bad file descriptor" },
+  ELOOP: { errno: -62, code: "ELOOP", words: "too many symbolic links encountered" },
 } as const;
 
 /**

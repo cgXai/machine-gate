@@ -39,6 +39,15 @@ describe("a file written whole", () => {
     expect(readdirSync(dir)).toStrictEqual(["taken"]);
   });
 
+  it("closes the temporary it wrote, leaving no file open", () => {
+    const dir = fresh();
+    const open = (): number => readdirSync("/dev/fd").length;
+    const before = open();
+    writeWhole(join(dir, "mode"), "new\n", join(dir, "mode.t1"));
+    writeWhole(join(dir, "mode"), "newer\n", join(dir, "mode.t2"));
+    expect([open(), readFileSync(join(dir, "mode"), "utf8")]).toStrictEqual([before, "newer\n"]);
+  });
+
   it("refuses a temporary that is already there, a link included, and removes nothing it did not make", () => {
     const dir = fresh();
     writeFileSync(join(dir, "victim"), "mine");

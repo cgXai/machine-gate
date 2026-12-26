@@ -418,6 +418,10 @@ describe("the settings' prefix", () => {
     expect([settingUsage({ TESTGATE_POLL: "x" }, testgate, "p"), settingUsage({ KILN_POLL: "x" }, testgate, "p")]).toStrictEqual(["error: machine-gate: TESTGATE_POLL must be a number of seconds from 0.1 to 86400, as 5 or 0.1 (given: 'x') (see: p --help)", undefined]);
   });
 
+  it("requires no disturbers file where the settings name none and no variable gives one", () => {
+    expect([settingsOf({}, testgate).disturbersFile, settingsOf({}, testgate).disturbersRequired]).toStrictEqual([undefined, false]);
+  });
+
   it("reads the settings' thresholds, files and calm process when no variable overrides them", () => {
     const set: Settings = { ...testgate, memoryFloorFile: "/f/minmem", loadCeilingFile: "/f/maxload", diskFloorFile: "/f/mindisk", lightSlotsFile: "/f/slots", disturbersFile: "/f/disturbers", calmProcess: "calm", pollMs: 500, sharedPollMs: 250, readTimeoutMs: 3000, idleTenths: 75 };
     expect(settingsOf({}, set)).toStrictEqual({
@@ -904,6 +908,12 @@ describe("an invented project's settings file", () => {
       ],
       ["usage: orchard-gate [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]", "usage: orchard-gate [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]"],
     ]);
+  });
+
+  it("prints no usage under a refusal of one word that is not --help", async () => {
+    const { fake } = orchard();
+    expect(await run(["orchard-gate", "x"], { ...fake.io, platform: "linux" })).toBe(2);
+    expect([fake.err, fake.out]).toStrictEqual([["error: orchard-gate runs on macOS only (this is linux)"], []]);
   });
 
   it("refuses to run on another platform in the default name without a settings file", async () => {
