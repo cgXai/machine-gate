@@ -41,6 +41,8 @@ release (review only).
 ## The mutation tests' bar for 0.1.0-alpha.1
 
 For this pre-release alone, `thresholds.break` in `stryker.config.json` is 0: the mutation job of CI and of the release
-reports the mutants left alive without failing. The last full run (2026-12-25, two workers, with the type checker)
-left 142 mutants alive and 7 no test reaches, each listed in `mutants-survived.txt`; each is to be killed by a test or
-listed as equivalent with its reason before 0.1.0. A test ties the bar to the version, so that 0.1.0 runs at 100.
+reports the mutants left alive without failing. The last full run (CI, 2026-12-26, two workers, with the type checker)
+left 125 mutants alive and 5 no test reaches, each listed in `mutants-survived.txt`, as many times as the run has it;
+after each mutation run, `gates/survivors.ts` fails the job when that list differs from the mutants the run left alive,
+one it does not list or one it lists that the run killed. Each is to be killed by a test or listed as equivalent with
+its reason before 0.1.0. A test ties the bar to the version, so that 0.1.0 runs at 100.
