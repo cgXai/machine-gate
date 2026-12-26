@@ -46,8 +46,9 @@ src/lock/run.ts:699:52 Survived StringLiteral
 src/lock/run.ts:699:57 Survived StringLiteral
 src/lock/run.ts:699:63 Survived StringLiteral
 #
-# Claimed equivalent while the home directory is absolute, so that the lock is: the shared parents' default is never
-# read; making them required removes it.
+# NOT equivalent: a second review found that the run is not given an absolute home by construction, so a relative
+# home and a shared directory of that name tell them apart. The home the entry reads is now refused unless absolute;
+# the run's own interface still takes any, and the tests that kill these are pending.
 src/lock/run.ts:844:95 Survived ArrayDeclaration
 src/lock/run.ts:901:80 Survived ArrayDeclaration
 #
