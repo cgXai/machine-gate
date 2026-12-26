@@ -1723,6 +1723,24 @@ describe("run, its waits", () => {
     expect(records(fake, "waiting").map((record) => [record["kind"], record["why"], record["bound"]])).toStrictEqual([["disk", "free disk under its floor", "disk"]]);
   });
 
+  it("holds every class under the disk floor, a measure as a light and a heavy run, and starts each once the disk is free", async () => {
+    const held: unknown[] = [];
+    for (const flag of ["--light", "--heavy", "--measure"]) {
+      const fake = machine();
+      fake.readings.kib = 12 * 1_048_576 - 1;
+      fake.steps.push(() => {
+        fake.readings.kib = 50 * 1_048_576;
+      });
+      const code = await runs(fake, [flag, "x"]);
+      held.push([flag, code, records(fake, "waiting").map((record) => record["kind"]), records(fake, "started").length]);
+    }
+    expect(held).toStrictEqual([
+      ["--light", 0, ["disk"], 1],
+      ["--heavy", 0, ["disk"], 1],
+      ["--measure", 0, ["disk"], 1],
+    ]);
+  });
+
   it("says no queue position for a measure that started without one", async () => {
     const fake = machine();
     // The store's mutex held for its whole wait: no position is ever read, and a measure goes without one.
