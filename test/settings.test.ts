@@ -369,6 +369,14 @@ describe("the settings file's defaults and place", () => {
     ]);
   });
 
+  it("read an empty MACHINE_GATE_SETTINGS as unset: the per-user file's defaults, and the entry's file said as its own", () => {
+    const dir = realDir("lock-settings-");
+    expect([loadSettings({ MACHINE_GATE_SETTINGS: "", XDG_CONFIG_HOME: join(dir, "missing") }, "/h", undefined), loadSettings({ MACHINE_GATE_SETTINGS: "" }, "/h", join(dir, "missing"))]).toStrictEqual([
+      { settings: defaults("/h") },
+      { error: `error: machine-gate: ${join(dir, "missing")}: the settings file of this entry does not exist; the command was not run` },
+    ]);
+  });
+
   it("refuse a file that cannot be read with one line naming it and why, a directory in its place included", () => {
     const dir = realDir("lock-settings-");
     expect(loadSettings({}, undefined, "/s/lock.settings", () => { throw new Error("EACCES: permission denied"); })).toStrictEqual({ error: "error: machine-gate: /s/lock.settings: the settings file cannot be read: Error: EACCES: permission denied; the command was not run" });
@@ -558,6 +566,17 @@ describe("a settings file's modes", () => {
     expect(merged(settings, modes.get("quiet"))).toStrictEqual({ ...settings, tolerate: "A", memoryFloorPercent: 10 });
     expect([merged(settings, modes.get("plain")), merged(settings, undefined)]).toStrictEqual([settings, settings]);
     expect(merged(settings, modes.get("quiet")).lightSlots).toBe(base.lightSlots);
+  });
+
+  it("keep the base's tolerated apps under a mode that names none, its other keys merged", () => {
+    const settings = sure("tolerate = A\n[mode plain]\n[mode busy]\nlight_slots = 1\n");
+    const plain = settings.modes.get("plain");
+    const busy = settings.modes.get("busy");
+    // Compared outside the Map, key by key: a Map's values are compared without the strict check, which misses a key set to undefined.
+    expect([plain, busy]).toStrictEqual([{}, { lightSlots: 1 }]);
+    expect([plain === undefined ? "none" : Object.keys(plain), busy === undefined ? "none" : Object.keys(busy)]).toStrictEqual([[], ["lightSlots"]]);
+    expect([merged(settings, plain), merged(settings, busy)]).toStrictEqual([settings, { ...settings, lightSlots: 1 }]);
+    expect([merged(settings, plain).tolerate, merged(settings, busy).tolerate]).toStrictEqual(["A", "A"]);
   });
 
   it("read a list of names as the processes it names, none for no list", () => {

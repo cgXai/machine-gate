@@ -75,6 +75,7 @@ describe("the priorities file", () => {
       ['{"a": true}', `/p/priorities.json:1: 'true' is not a priority: ${RANGE}`],
       ['{"a": {}}', `/p/priorities.json:1: '{' is not a priority: ${RANGE}`],
       ['{"a": }', `/p/priorities.json:1: '}' is not a priority: ${RANGE}`],
+      ['{"a": @b}', `/p/priorities.json:1: '@' is not a priority: ${RANGE}`],
       ['{"a":', "/p/priorities.json:1: expected a priority, found the end of the file"],
       ...["101", "-1", "+1", "-0", "080", "80.0", "8e1", "1E2", "0.5"].map((number) => [`{\n"a": ${number}\n}`, `/p/priorities.json:2: '${number}' is not a priority: ${RANGE}`] as const),
       ['{\n"a": 8 0}', "/p/priorities.json:2: expected , or } after a priority, found '0'"],
@@ -90,6 +91,21 @@ describe("the priorities file", () => {
     for (const [text, said] of cases) {
       expect([text, read(text)]).toStrictEqual([text, said]);
     }
+  });
+
+  it("refuses a prefix whose escape is no JSON escape, never taking a later string for it, nor a \\u with fewer than four digits", () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ['{"a\\q": 1, "b": 2}', "/p/priorities.json:1: a prefix holds a raw control character or is not closed by a double quote"],
+      ['{"\\u12": 1}', "/p/priorities.json:1: a prefix holds a raw control character or is not closed by a double quote"],
+      ['{"\\u004": 1, "b": 2}', "/p/priorities.json:1: a prefix holds a raw control character or is not closed by a double quote"],
+    ];
+    for (const [text, said] of cases) {
+      expect([text, read(text)]).toStrictEqual([text, said]);
+    }
+  });
+
+  it("reads a prefix that holds a space, the first character above the control characters", () => {
+    expect([read('{"a b": 5}'), read('{" ": 7}')]).toStrictEqual([[["a b", 5]], [[" ", 7]]]);
   });
 
   it("is read again at each call, and said with its cause when it is missing, unreadable or malformed, every session then uncharged", () => {
@@ -125,6 +141,10 @@ describe("a run's charge", () => {
       ["build-2", "build"],
     ];
     expect(cases.map(([name]) => [name, chargedTo(name, prefixes)])).toStrictEqual(cases);
+  });
+
+  it("is never an empty prefix, however the name begins, an empty name included", () => {
+    expect([chargedTo("-x", [""]), chargedTo("/x", [""]), chargedTo("", [""]), chargedTo("x", [""])]).toStrictEqual([undefined, undefined, undefined, undefined]);
   });
 });
 

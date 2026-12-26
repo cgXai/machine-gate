@@ -38,6 +38,10 @@ describe("a number of seconds", () => {
   it("refuses digits so many that their count of milliseconds would not be exact", () => {
     expect([milliseconds("9".repeat(20), 1, 10 ** 30), milliseconds("9007199254740", 1, 10 ** 30)]).toStrictEqual([undefined, 9_007_199_254_740_000]);
   });
+
+  it("is never 0, whatever floor it is given, one at or below 0 included", () => {
+    expect([milliseconds("0", 0, 20), milliseconds("0.000", -5, 20), milliseconds("0.001", 0, 20)]).toStrictEqual([undefined, undefined, 1]);
+  });
 });
 
 describe("a share of one core", () => {
@@ -100,6 +104,10 @@ describe("aboveHundredths", () => {
   it("compares a load exactly from its digits, a later nonzero decimal above a bound it equals so far", () => {
     expect(["15", "15.00", "15.001", "15.000", "15.01", "14.999", "0", "0.001"].map((value) => aboveHundredths(value, 1500))).toStrictEqual([false, false, true, false, true, false, false, false]);
     expect(aboveHundredths("0.001", 0)).toBe(true);
+  });
+
+  it("counts one decimal as tens of hundredths", () => {
+    expect([aboveHundredths("1.5", 149), aboveHundredths("1.5", 150), aboveHundredths("0.1", 9), aboveHundredths("0.1", 10)]).toStrictEqual([true, false, true, false]);
   });
 
   it("refuses what is no decimal, and a count past HUNDREDTHS_MOST", () => {

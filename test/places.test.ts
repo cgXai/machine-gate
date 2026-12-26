@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -137,6 +137,22 @@ describe("the files of a place", () => {
     chmodSync(join(dir, "closed"), 0o600);
   });
 
+  it("close the file they open on every path: a text, a directory and a file past MOST_BYTES", () => {
+    const dir = lockPath();
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "regular"), "42\n");
+    writeFileSync(join(dir, "over"), "x".repeat(MOST_BYTES + 1));
+    // The system gives the lowest free descriptor (POSIX open), so a descriptor left open moves the next one.
+    const lowest = (): number => {
+      const fd = openSync(join(dir, "regular"), "r");
+      closeSync(fd);
+      return fd;
+    };
+    const before = lowest();
+    const kinds = [fileText(join(dir, "regular")), fileText(dir), fileText(join(dir, "over"))].map((read) => read.kind);
+    expect([kinds, lowest()]).toStrictEqual([["text", "refused", "refused"], before]);
+  });
+
   it("count a measure's entry it cannot read as one that holds, and remove it once it can be read and its process is gone", () => {
     const lock = lockPath();
     place(`${lock}.measure`, { "77": "" });
@@ -269,6 +285,22 @@ describe("stale and reap", () => {
     expect([existsSync(join(`${lock}.reap`, "holder")), existsSync(lock)]).toStrictEqual([true, true]);
   });
 
+  it("leave a reaper alone whose holder file cannot be read, however old, and the place it guards", async () => {
+    const lock = lockPath();
+    const gone = JSON.stringify({ pid: 8, started: "s8" });
+    place(lock, { pid: "42" });
+    place(`${lock}.reap`, { holder: gone });
+    const holder = join(`${lock}.reap`, "holder");
+    chmodSync(holder, 0o000);
+    aged(`${lock}.reap`, STALE_MS * 100);
+    // The emulation first: this user cannot read the file (a root runner could, and the test would prove nothing).
+    expect(() => readFileSync(holder)).toThrow(systemError("EACCES", "open", holder));
+    await at(lock, []).places.reap(lock);
+    const kept = [existsSync(holder), existsSync(lock)];
+    chmodSync(holder, 0o600);
+    expect([kept, readFileSync(holder, "utf8")]).toStrictEqual([[true, true], gone]);
+  });
+
   it("leave a gone holder's reaper where it is when its name aside is taken, and the place it guards", async () => {
     const lock = lockPath();
     place(lock, { pid: "42" });
@@ -277,6 +309,62 @@ describe("stale and reap", () => {
     place(`${lock}.reap.broken.${String(SELF.pid)}`, { kept: "x" });
     await at(lock, []).places.reap(lock);
     expect([readFileSync(join(`${lock}.reap`, "holder"), "utf8"), readFileSync(join(`${lock}.reap.broken.${String(SELF.pid)}`, "kept"), "utf8"), existsSync(lock)]).toStrictEqual([JSON.stringify({ pid: 8, started: "s8" }), "x", true]);
+  });
+
+  it("leave a gone holder's reaper where it is when its name aside holds a reaper of another run, both kept", async () => {
+    const lock = lockPath();
+    place(lock, { pid: "42" });
+    const gone = JSON.stringify({ pid: 8, started: "s8" });
+    const other = JSON.stringify({ pid: 9, started: "s9" });
+    place(`${lock}.reap`, { holder: gone });
+    // Only names the lock writes, its holder gone: a removal would succeed, were the rename onto it taken as done.
+    place(`${lock}.reap.broken.${String(SELF.pid)}`, { holder: other });
+    await at(lock, []).places.reap(lock);
+    expect([readFileSync(join(`${lock}.reap`, "holder"), "utf8"), readFileSync(join(`${lock}.reap.broken.${String(SELF.pid)}`, "holder"), "utf8"), existsSync(lock)]).toStrictEqual([gone, other, true]);
+  });
+
+  it("touch no reaper for a place that is not stale, not even one whose holder is gone", async () => {
+    const lock = lockPath();
+    place(lock, { pid: "42" });
+    const gone = JSON.stringify({ pid: 8, started: "s8" });
+    place(`${lock}.reap`, { holder: gone });
+    await at(lock, [42]).places.reap(lock);
+    expect([existsSync(lock), readFileSync(join(`${lock}.reap`, "holder"), "utf8"), entries(dirname(lock)).sort()]).toStrictEqual([true, gone, ["lock", "lock.reap"]]);
+  });
+
+  it("leave a live run's reaper in place while it reads whether its holder lives", async () => {
+    const lock = lockPath();
+    const holder: Child = { pid: 7, started: "s7" };
+    place(lock, { pid: "42" });
+    place(`${lock}.reap`, { holder: JSON.stringify(holder) });
+    const seen: boolean[] = [];
+    const reaping = places(lock, {
+      uid: ME,
+      self: SELF,
+      now: () => NOW,
+      alive: () => false,
+      lives: () => {
+        seen.push(existsSync(`${lock}.reap`));
+        return true;
+      },
+      pause: () => Promise.resolve(),
+      orphaned: () => undefined,
+    });
+    await reaping.reap(lock);
+    expect([seen, existsSync(lock), readFileSync(join(`${lock}.reap`, "holder"), "utf8")]).toStrictEqual([[true], true, JSON.stringify(holder)]);
+  });
+
+  it("write its name in the reaper for this user alone", async () => {
+    const lock = lockPath();
+    place(lock, { pid: "42" });
+    // The control: a file written here with no mode is readable by others, so the mode read below is the code's own.
+    writeFileSync(join(dirname(lock), "plain"), "");
+    const modes: number[] = [];
+    await at(lock, [], [], () => {
+      modes.push(statSync(join(`${lock}.reap`, "holder")).mode & 0o777);
+      return Promise.resolve();
+    }).places.reap(lock);
+    expect([statSync(join(dirname(lock), "plain")).mode & 0o044, modes, existsSync(lock)]).toStrictEqual([0o044, [0o600], false]);
   });
 
   it("leave a reaper alone that holds a name the lock never writes, put back as it was", async () => {
@@ -466,6 +554,50 @@ describe("the waiting room, the slots and the holders", () => {
     expect(room.measureWaits(7)).toBe("measure");
   });
 
+  it("pass over an entry of the room removed by another run between the listing and its look", () => {
+    const lock = lockPath();
+    let removed = false;
+    const room = places(lock, {
+      uid: ME,
+      self: SELF,
+      now: () => NOW,
+      // The first entry read removes the other, as a run ending its measure would: whichever the listing gives first.
+      alive: (pid) => {
+        if (!removed) {
+          removed = true;
+          rmSync(join(`${lock}.measure`, pid === 8 ? "9" : "8"));
+        }
+        return true;
+      },
+      lives: () => false,
+      pause: () => Promise.resolve(),
+      orphaned: () => undefined,
+    });
+    place(room.room, { "8": "", "9": "" });
+    expect([room.measureWaits(7), entries(room.room).length, removed]).toStrictEqual(["measure", 1, true]);
+  });
+
+  it("remove a gone measure's entry without a fault when another run removed it first", () => {
+    const lock = lockPath();
+    const asked: number[] = [];
+    const room = places(lock, {
+      uid: ME,
+      self: SELF,
+      now: () => NOW,
+      // Read gone, and removed meanwhile by the other run that read it gone too.
+      alive: (pid) => {
+        asked.push(pid);
+        rmSync(join(`${lock}.measure`, String(pid)));
+        return false;
+      },
+      lives: () => false,
+      pause: () => Promise.resolve(),
+      orphaned: () => undefined,
+    });
+    place(room.room, { "9": "" });
+    expect([room.measureWaits(7), existsSync(join(room.room, "9")), asked]).toStrictEqual([undefined, false, [9]]);
+  });
+
   it("tell a held light slot, its stale ones reaped", async () => {
     const lock = lockPath();
     const { places: lights } = at(lock, [5]);
@@ -541,6 +673,21 @@ describe("a place's removal", () => {
     expect([readFileSync(file, "utf8"), lstatSync(link).isSymbolicLink(), existsSync(join(target, "pid")), existsSync(join(marked, "orphan", "data"))]).toStrictEqual(["notes\n", true, true, true]);
   });
 
+  it("refuses an orphan mark that is a file, or a link to an empty directory, each left as it was", () => {
+    const filed = lockPath();
+    place(filed, { pid: "1", orphan: "" });
+    const linked = lockPath();
+    place(linked, { pid: "1" });
+    const empty = lockPath();
+    mkdirSync(empty);
+    symlinkSync(empty, join(linked, "orphan"));
+    expect([removePlace(filed, ME), removePlace(linked, ME)]).toStrictEqual([
+      { refused: "holds orphan, which the lock never writes" },
+      { refused: "holds orphan, which the lock never writes" },
+    ]);
+    expect([lstatSync(join(filed, "orphan")).isFile(), lstatSync(join(linked, "orphan")).isSymbolicLink(), existsSync(join(filed, "pid")), existsSync(join(linked, "pid")), existsSync(empty)]).toStrictEqual([true, true, true, true, true]);
+  });
+
   it("reaps an old directory holding a user's file at the lock's path never, and says why", async () => {
     const lock = lockPath();
     place(lock, { "keep.txt": "mine" });
@@ -557,6 +704,13 @@ describe("a place's removal", () => {
     place(join(room.room, "11"), { data: "x" });
     symlinkSync(lockPath(), join(room.room, "12"));
     expect([room.measureWaits(7), entries(room.room).sort()]).toStrictEqual([undefined, ["10", "11", "12", "notes"]]);
+  });
+
+  it("counts and removes from the waiting room no entry whose name holds a pid among other characters, before or after it", () => {
+    const lock = lockPath();
+    const { places: room } = at(lock, []);
+    place(room.room, { x9: "", "9x": "" });
+    expect([room.measureWaits(7), entries(room.room).sort()]).toStrictEqual([undefined, ["9x", "x9"]]);
   });
 });
 
@@ -584,6 +738,16 @@ describe("a lock's directory", () => {
       `its directory ${tmp} is owned by another user`,
       `its directory ${open} is writable by others`,
     ]);
+  });
+
+  it("is accepted in a shared directory only when the system owns it and it is sticky: this user's sticky one and the system's plain one refused", () => {
+    const sticky = dirname(lockPath());
+    chmodSync(sticky, 0o1777);
+    // The control: /usr is the system's own directory, no link, and not sticky.
+    const usr = lstatSync("/usr");
+    expect([usr.isSymbolicLink(), usr.uid, usr.mode & 0o1000, statSync(sticky).mode & 0o1777]).toStrictEqual([false, 0, 0, 0o1777]);
+    expect([lockParentProblem(join(sticky, "lock"), ME, [sticky]), lockParentProblem("/usr/x.lock", ME, ["/usr"])]).toStrictEqual([`its directory ${sticky} is writable by others`, "its directory /usr is owned by another user"]);
+    chmodSync(sticky, 0o700);
   });
 
   it("is refused in the system's shared sticky directory, where another account could make the lock's name first", () => {
