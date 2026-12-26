@@ -34,6 +34,38 @@ describe("the test files", () => {
     ]);
   });
 
+  it("read a test's name only at the end of its path, an .mts or .cts test included", () => {
+    const files = new Map([
+      ["test/a.test.ts", ""],
+      ["test/old.test.ts.orig", ""],
+      ["src/b.test.mts", ""],
+      ["src/c.spec.cts", ""],
+    ]);
+    expect(strayTests(files)).toStrictEqual([
+      "src/b.test.mts: a test vitest never runs (it runs test/**/*.test.ts)",
+      "src/c.spec.cts: a test vitest never runs (it runs test/**/*.test.ts)",
+    ]);
+  });
+
+  it("reach a helper by relative imports only, and a program only when a .sh suite, any of them, runs it from test/", () => {
+    const files = new Map([
+      ["test/a.test.ts", 'import "helper.ts";\n'],
+      ["test/helper.ts", ""],
+      ["notes.md", "node test/noted.ts\n"],
+      ["test/noted.ts", ""],
+      ["one.sh", "echo nothing\n"],
+      ["two.sh", "node test/program.ts\nnode src/tool.ts\n"],
+      ["test/program.ts", ""],
+      ["src/tool.ts", 'import "../test/tooled.ts";\n'],
+      ["test/tooled.ts", ""],
+    ]);
+    expect(strayTests(files)).toStrictEqual([
+      "test/helper.ts: neither a test nor a helper a test reaches",
+      "test/noted.ts: neither a test nor a helper a test reaches",
+      "test/tooled.ts: neither a test nor a helper a test reaches",
+    ]);
+  });
+
   it("are every test vitest runs, and every helper is reached: the tree", () => {
     const files = new Map(
       readdirSync(ROOT, { recursive: true, encoding: "utf8" })

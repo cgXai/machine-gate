@@ -59,6 +59,10 @@ describe("the packed package's files", () => {
   it("read a source that is no TypeScript as no source, and a declaration as no source either", () => {
     expect(expectedFiles(["notes.md", "lock/types.d.ts", "lock/run.ts"])).toStrictEqual([...FIXED, "dist/lock/run.js"].sort());
   });
+
+  it("read as a source only a whole name ending in .ts: no later line of a name, no suffix after it", () => {
+    expect(expectedFiles(["notes\nrun.ts", "lock/run.ts.orig", "escaped.ts"])).toStrictEqual([...FIXED, "dist/escaped.js"].sort());
+  });
 });
 
 describe("filesUnder", () => {

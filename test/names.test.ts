@@ -99,6 +99,10 @@ describe("an export", () => {
     expect(exportsOf("e.ts", text)).toStrictEqual(["a", "c", "d"]);
   });
 
+  it("is never read from a statement whose modifiers hold no export", () => {
+    expect(exportsOf("g.ts", "async function f() {}\ndeclare const d: number;\nabstract class A {}\n")).toStrictEqual([]);
+  });
+
   it("is unread when no other file names it and its own names it only where it declares it", () => {
     const texts = new Map([
       ["a.ts", "export const used = 1;\nexport const inner = 2;\nexport const dead = 3;\nconst x = inner + 1;\n// dead in a comment\n"],

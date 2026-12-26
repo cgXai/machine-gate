@@ -2,15 +2,8 @@
 # <file>:<line>:<column> <status> <mutator>, as many times as the run has each. A known limit of 0.1.0-alpha.1, held by
 # gates/survivors.ts after each mutation run; each is killed by a test or listed as equivalent before 0.1.0.
 gates/disables.ts:30:18 Survived Regex
-gates/disables.ts:30:18 Survived Regex
-gates/disables.ts:33:24 Survived Regex
-gates/disables.ts:33:24 Survived Regex
-gates/disables.ts:52:10 Survived MethodExpression
-gates/disables.ts:52:50 Survived ArithmeticOperator
 gates/disables.ts:57:74 Survived BooleanLiteral
 gates/disables.ts:65:22 Survived ConditionalExpression
-gates/disables.ts:90:9 Survived MethodExpression
-gates/disables.ts:120:119 Survived MethodExpression
 gates/disables.ts:130:19 NoCoverage StringLiteral
 gates/disables.ts:130:34 NoCoverage StringLiteral
 gates/imports.ts:16:74 Survived BooleanLiteral
@@ -19,25 +12,9 @@ gates/names.ts:19:74 Survived BooleanLiteral
 gates/names.ts:25:50 Survived StringLiteral
 gates/names.ts:38:74 Survived BooleanLiteral
 gates/names.ts:73:74 Survived BooleanLiteral
-gates/names.ts:76:105 Survived ConditionalExpression
 gates/names.ts:91:74 Survived BooleanLiteral
-gates/pack.ts:18:15 Survived Regex
-gates/pack.ts:18:15 Survived Regex
 gates/pack.ts:50:10 Survived MethodExpression
-gates/tests.ts:12:19 Survived Regex
-gates/tests.ts:12:19 Survived Regex
-gates/tests.ts:34:29 Survived MethodExpression
-gates/tests.ts:34:83 Survived StringLiteral
-gates/tests.ts:43:18 Survived MethodExpression
-gates/tests.ts:43:62 Survived StringLiteral
 gates/tests.ts:45:129 Survived StringLiteral
-gates/tests.ts:46:25 Survived StringLiteral
-gates/tests.ts:46:37 Survived MethodExpression
-gates/workflows.ts:8:16 Survived Regex
-gates/workflows.ts:8:16 Survived Regex
-gates/workflows.ts:8:16 Survived Regex
-gates/workflows.ts:17:9 Survived MethodExpression
-gates/workflows.ts:20:9 Survived Regex
 src/lock/files.ts:18:15 Survived BlockStatement
 src/lock/files.ts:19:7 Survived CallExpression
 src/lock/files.ts:23:23 Survived ObjectLiteral

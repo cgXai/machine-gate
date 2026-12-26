@@ -108,6 +108,9 @@ describe("a register", () => {
     const shapes = ["src/a.ts\tStringLiteral", "src/a.ts\tStringLiteral\twhy\tmore", "\tStringLiteral\twhy", "src/a.ts\tStringLiteral\t", "src/a.ts\tstringLiteral\twhy", "src/a.ts\tString Literal\twhy", "src/a.ts\t*,StringLiteral\twhy", "src/a.ts\t\twhy"];
     expect(shapes.map((shape) => registerOf("r", `# head\n${shape}\nsrc/ok.ts\tStringLiteral\twhy\n`))).toStrictEqual(shapes.map(() => ({ error: "r, line 2: not <file> TAB <mutators> TAB <reason>" })));
   });
+  it("leaves out a line of spaces as a blank line", () => {
+    expect(registerOf("r", "   \nsrc/a.ts\tStringLiteral\twhy\n")).toStrictEqual({ entries: [{ file: "src/a.ts", mutators: "StringLiteral", reason: "why" }] });
+  });
 });
 
 describe("the scope of the proofs", () => {
@@ -119,5 +122,30 @@ describe("the scope of the proofs", () => {
       "src/b.ts: excluded with no reviewed bypass",
       "src/gone.ts: reviewed as excluded, but nothing excludes it",
     ]);
+  });
+});
+
+describe("the disable comments, at their edges", () => {
+  it("refuse the accepted form standing after other text in its comment", () => {
+    const comment = "// note // Stryker disable next-line StringLiteral: why";
+    expect(disablesOf("g.ts", `${comment}\nconst a = 'a';\n`)).toStrictEqual([{ file: "g.ts", line: 1, mutators: undefined, reason: comment }]);
+  });
+
+  it("see a directive whose words several spaces part, Stryker's and a coverage tool's", () => {
+    const forms = ["// Stryker  disable all", "/* v8  ignore next */"];
+    expect(forms.map((form) => disablesOf("h.ts", `${form}\nconst a = 1;\n`))).toStrictEqual(forms.map((form) => [{ file: "h.ts", line: 1, mutators: undefined, reason: form }]));
+  });
+
+  it("are listed in the order they stand, the last statement's trailing comment last", () => {
+    const text = "const a = 'a'; // Stryker disable next-line StringLiteral: one\nconst b = 'b'; // Stryker disable next-line StringLiteral: two\n";
+    expect(disablesOf("i.ts", text)).toStrictEqual([
+      { file: "i.ts", line: 1, mutators: "StringLiteral", reason: "one" },
+      { file: "i.ts", line: 2, mutators: "StringLiteral", reason: "two" },
+    ]);
+  });
+
+  it("quote a refused comment by its first 80 characters only", () => {
+    const comment = `// Stryker disable all ${"x".repeat(100)}`;
+    expect(problemsOf(disablesOf("b.ts", `${comment}\n`), [], [])).toStrictEqual([`b.ts:1: a broader form than one line's named mutators: "// Stryker disable all ${"x".repeat(57)}"`]);
   });
 });

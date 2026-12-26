@@ -19,4 +19,15 @@ describe("a workflow's meaningful lines", () => {
       ["- uses: actions/checkout@v7", "- uses: actions/checkout@main", "- uses: actions/checkout@3d3c42e", `- uses: actions/checkout@${HASH}`, `- uses: actions/checkout@${HASH} # main`, "uses: ./local"].map((line) => ({ error: `line 2: an action pinned by no full commit hash with its tag: ${line}` })),
     );
   });
+
+  it("read an action with no dash, a reusable workflow's, and drop a line of spaces", () => {
+    const text = ["jobs:", "  call:", `    uses: org/repo/.github/workflows/w.yml@${HASH} # v1.2.0`, "   ", "    with:"].join("\n");
+    expect(meaningful(text)).toStrictEqual({ lines: ["jobs:", "  call:", "    uses: org/repo/.github/workflows/w.yml@v1.2.0", "    with:"] });
+  });
+
+  it("refuses an action line with text after its tag or a second uses inside it, and reads uses: inside a value as no action", () => {
+    const refused = [`- uses: actions/checkout@${HASH} # v7.0.1 extra`, `uses: x uses: actions/checkout@${HASH} # v7.0.1`];
+    expect(refused.map((line) => meaningful(line))).toStrictEqual(refused.map((line) => ({ error: `line 1: an action pinned by no full commit hash with its tag: ${line}` })));
+    expect(meaningful("  run: echo uses: x")).toStrictEqual({ lines: ["  run: echo uses: x"] });
+  });
 });
