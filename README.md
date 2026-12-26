@@ -3,9 +3,10 @@
 > **Pre-alpha (0.1.0-alpha.1): not for production.** macOS only; Linux is planned for 0.1.0.
 > Expect breaking changes before 0.1.0.
 > What is not done yet is listed under [Known limits](#known-limits).
-> No support promise: it is shared as it is, to be adapted freely; issues and pull requests are welcome.
 
 Starts a command only when the machine can take it.
+
+No support promise: it is shared as it is, to be adapted freely; issues and pull requests are welcome.
 
 `machine-gate` wraps a command. It waits until the machine has room for it, then runs it unchanged and gives back its
 exit code. It never kills or pauses anything: it only decides when a command may start.
