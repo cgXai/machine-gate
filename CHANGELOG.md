@@ -53,4 +53,6 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   read as made ahead of the clock and broken while held; a concurrency test of several processes changing one store
   holds it.
 - Mutation tests in CI and before each release. For 0.1.0-alpha.1 alone (2026-12-25) they report the mutants
-  left alive without failing, each listed in `mutants-survived.txt` as a known limit; from 0.1.0 they fail on any.
+  left alive without failing, each listed in `mutants-survived.txt` as a known limit, and fail when that list differs
+  from the mutants the run left alive: one it does not list, or one it lists that the run killed. From 0.1.0 they fail
+  on any.

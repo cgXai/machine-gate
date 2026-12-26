@@ -3,8 +3,10 @@
 # pre-release included, goes to the dist-tag `latest`, named since npm refuses a pre-release without an explicit tag.
 #
 # Two jobs, so that no development tool ever runs beside the identity token: `build` checks the tag (equal to the
-# version, on main, its commit green in the checks' workflow), runs the checks and the mutation tests (which fail on any
-# surviving mutant), packs the package, runs the packed package as a user installs it and records its sha256; it holds
+# version, on main, its commit green in the checks' workflow), runs the checks and the mutation tests (which
+# report the mutants left alive without failing for 0.1.0-alpha.1 alone, and fail when mutants-survived.txt does not
+# list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any surviving mutant), packs the
+# package, runs the packed package as a user installs it and records its sha256; it holds
 # no identity token. `publish`, in the `release` environment, holds the identity token and runs no code of the
 # repository and no dependency: it checks the tarball's sha256 and publishes that tarball, its scripts not run, with the
 # npm of a pinned Node.
@@ -60,6 +62,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm mutants
+      - name: The mutants left alive are exactly those the register lists
+        run: node --input-type=module -e 'import { survivorsCommand, processIo } from "./gates/survivors.ts"; process.exitCode = survivorsCommand(process.argv.slice(1), processIo);' mutants-survived.txt reports/mutation/mutation.json
       - name: The packed package holds exactly its files, and runs, its built entry through its launcher
         id: pack
         run: |

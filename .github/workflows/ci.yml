@@ -2,7 +2,9 @@
 # which must hold exactly its files (gates/pack.ts: nothing missing, nothing more), run as a user installs it (its built
 # entry, through its launcher, which fails if a file it loads is not packed), on macOS, the one system machine-gate
 # runs on today (on any other its entry refuses to start; a Linux job comes with the Linux readers); and the mutation
-# tests on macOS, which fail on any surviving mutant (Stryker's break threshold of 100).
+# tests on macOS, which report the mutants left alive without failing for 0.1.0-alpha.1 alone, and fail when
+# mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any
+# surviving mutant.
 name: ci
 on:
   push:
@@ -66,3 +68,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm mutants
+      - name: The mutants left alive are exactly those the register lists
+        run: node --input-type=module -e 'import { survivorsCommand, processIo } from "./gates/survivors.ts"; process.exitCode = survivorsCommand(process.argv.slice(1), processIo);' mutants-survived.txt reports/mutation/mutation.json

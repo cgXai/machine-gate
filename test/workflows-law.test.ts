@@ -67,6 +67,8 @@ const CI = [
   "          cache: pnpm",
   "      - run: pnpm install --frozen-lockfile",
   "      - run: pnpm mutants",
+  "      - name: The mutants left alive are exactly those the register lists",
+  "        run: node --input-type=module -e 'import { survivorsCommand, processIo } from \"./gates/survivors.ts\"; process.exitCode = survivorsCommand(process.argv.slice(1), processIo);' mutants-survived.txt reports/mutation/mutation.json",
 ];
 
 /** The release, as `meaningful` reads it. */
@@ -121,6 +123,8 @@ const RELEASE = [
   "      - run: pnpm lint",
   "      - run: pnpm test",
   "      - run: pnpm mutants",
+  "      - name: The mutants left alive are exactly those the register lists",
+  "        run: node --input-type=module -e 'import { survivorsCommand, processIo } from \"./gates/survivors.ts\"; process.exitCode = survivorsCommand(process.argv.slice(1), processIo);' mutants-survived.txt reports/mutation/mutation.json",
   "      - name: The packed package holds exactly its files, and runs, its built entry through its launcher",
   "        id: pack",
   "        run: |",
@@ -169,6 +173,12 @@ describe("the workflows", () => {
   it("say in the checks' header that they run on macOS alone, and why", () => {
     const header = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8").split("\n").filter((line) => line.startsWith("#")).map((line) => line.replace(/^# ?/u, "")).join(" ");
     expect(header.includes("on macOS, the one system machine-gate runs on today (on any other its entry refuses to start; a Linux job comes with the Linux readers)")).toBe(true);
+  });
+
+  it("say in each header what the mutation job holds for 0.1.0-alpha.1: survivors reported, each listed, the list held to the run", () => {
+    const said = "report the mutants left alive without failing for 0.1.0-alpha.1 alone, and fail when mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any surviving mutant";
+    const header = (name: string): string => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8").split("\n").filter((line) => line.startsWith("#")).map((line) => line.replace(/^# ?/u, "")).join(" ");
+    expect([header("ci.yml").includes(said), header("release.yml").includes(said), `${header("ci.yml")} ${header("release.yml")}`.includes("which fail on any surviving mutant")]).toStrictEqual([true, true, false]);
   });
 
   it("test the Node versions the README names, the floor being package.json's engines and .node-version", () => {
