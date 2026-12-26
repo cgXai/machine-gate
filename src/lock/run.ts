@@ -953,9 +953,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   }
   // `granted` holds `first` when the command line gave one, and nothing otherwise, as the ticket takes it.
   const { runClass, name, args: commandArgs, gpu = false, first, declared } = parsed;
-  // The flag's declaration, else the variable's (its form checked by `settingUsage`, so read as the number it writes),
-  // else today's: one core, no memory.
-  const needs = { cores: declared?.cores ?? Number(given("CORES") ?? "1"), memoryMiB: declared?.memoryMiB ?? Number(given("MEMORY") ?? "0") };
+  // What it declares: the flag's, else the variable's (its form checked by `settingUsage`, so read as the number it
+  // writes), each only when given, so that a need left undeclared is told apart from one declared as zero.
+  const coresGiven = declared?.cores ?? given("CORES");
+  const memoryGiven = declared?.memoryMiB ?? given("MEMORY");
+  const declaredNow: Declaration = { ...(coresGiven === undefined ? {} : { cores: Number(coresGiven) }), ...(memoryGiven === undefined ? {} : { memoryMiB: Number(memoryGiven) }) };
+  // The ticket's, in the queue's shared format, which requires both: today's one core and no memory where none is given.
+  const needs = { cores: declaredNow.cores ?? 1, memoryMiB: declaredNow.memoryMiB ?? 0 };
   const command = [name, ...commandArgs];
   const { lock, pollMs, calm, disturbersFile, disturbersRequired, ceilingFile, floorFile, diskFile, slotsFile, heavyFile, stateDir, sharedPollMs, readTimeoutMs } = settingsOf(io.env, settings);
   /**
@@ -1370,6 +1374,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         writeFileSync(join(one, "pid"), `${String(io.pid)}\n`, { mode: 0o600 });
         writeFileSync(join(one, "command"), `${command.join(" ")}\n`, { mode: 0o600 });
         writeFileSync(join(one, "class"), `${runClass}\n`, { mode: 0o600 });
+        writeFileSync(join(one, "declared"), `${JSON.stringify(declaredNow)}\n`, { mode: 0o600 });
       }
       sweeper.record();
       await dequeue();

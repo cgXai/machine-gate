@@ -652,7 +652,7 @@ describe("a place's removal", () => {
     const lock = lockPath();
     place(lock, { pid: "1", command: "x", class: "heavy", holder: "{}", child: "{}" });
     mkdirSync(join(lock, "orphan"));
-    expect([PLACE_NAMES, removePlace(lock, ME), existsSync(lock)]).toStrictEqual([["pid", "command", "class", "holder", "child", "orphan"], "removed", false]);
+    expect([PLACE_NAMES, removePlace(lock, ME), existsSync(lock)]).toStrictEqual([["pid", "command", "class", "declared", "holder", "child", "orphan"], "removed", false]);
     expect(removePlace(lock, ME)).toBe("gone");
   });
 

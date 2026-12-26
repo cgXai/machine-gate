@@ -4053,6 +4053,26 @@ describe("run, a declaration of cores and memory", () => {
     expect(await declaredWhileWaiting(variables, ["x"])).toStrictEqual({ cores: 6, memoryMiB: 512, minutes: 0 });
   });
 
+  it("writes what it declared, and only that, into each place it holds, the GPU slot's too, so that it is read once the ticket is gone", async () => {
+    for (const [args, places] of [[["--cores", "4", "--memory", "2048", "x"], [""]], [["--light", "--gpu", "x"], [".light.1", ".gpu"]]] as const) {
+      const fake = machine();
+      let seen: string[] = [];
+      const io: RunIo = {
+        ...fake.io,
+        start: (command, rest, env, tool) => {
+          seen = places.map((suffix) => readFileSync(join(`${fake.lock}${suffix}`, "declared"), "utf8"));
+          const started = fake.io.start(command, rest, env, tool);
+          fake.end(0);
+          return started;
+        },
+      };
+      expect(await run(["p", ...args], io)).toBe(0);
+      // Only what was declared: memory not declared is unknown, never zero, so that a reader can refuse beside it.
+      const declared = args[0] === "--cores" ? '{"cores":4,"memoryMiB":2048}\n' : "{}\n";
+      expect([args, seen]).toStrictEqual([args, places.map(() => declared)]);
+    }
+  });
+
   it("refuses a variable's declaration that is no number before it queues, the command not run", async () => {
     const fake = machine();
     fake.env["KILN_CORES"] = "0";

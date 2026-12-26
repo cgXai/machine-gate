@@ -14,7 +14,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   is said once and ignored.
 - `--cores <n>` (1 to 256) and `--memory <MiB>` (peak, 0 to 1048576), each at most once, or `<prefix>CORES` and
   `<prefix>MEMORY` where no flag is given: what a run declares it needs, written into its ticket's `declared` field,
-  one core and no memory when nothing is declared. A claim the lock trusts: nothing measures or enforces it.
+  one core and no memory when nothing is declared, and into a file `declared` of each place the run holds, which
+  holds only what was declared. A claim the lock trusts: nothing measures or enforces it.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

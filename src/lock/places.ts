@@ -120,8 +120,8 @@ export function remove(path: string): void {
   rmSync(path, { recursive: true, force: true });
 }
 
-/** Every name the lock writes in a place: its holder's files, its command's, and the orphan mark (a directory). */
-export const PLACE_NAMES = ["pid", "command", "class", "holder", "child", "orphan"] as const;
+/** Every name the lock writes in a place: its holder's files, its command's, its declaration, and the orphan mark (a directory). */
+export const PLACE_NAMES = ["pid", "command", "class", "declared", "holder", "child", "orphan"] as const;
 
 /**
  * Removes the place `place` of another run of the user `uid`, read without following a link: `"removed"`; `"gone"`
