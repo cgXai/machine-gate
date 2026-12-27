@@ -45,7 +45,7 @@ export function declarationOf(text: string | undefined): Declaration | undefined
   try {
     value = JSON.parse(String(text));
   } catch {
-    return undefined;
+    // Left undefined, which the guard below refuses as it refuses every value that is no object.
   }
   if (typeof value !== "object" || value === null) {
     return undefined;

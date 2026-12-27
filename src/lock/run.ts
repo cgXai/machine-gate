@@ -160,8 +160,11 @@ export function saidKey(wait: { readonly kind: WaitKind; readonly why: string } 
   return `${wait?.kind ?? ""}/${wait === undefined || wait.kind === "queue" ? "" : wait.why}`;
 }
 
-/** A memory of the last key it was given: `true` at the first key and at each one that differs from the last, kept then. */
-export function onChange(): (key: string) => boolean {
+/**
+ * A memory of the last key it was given: `true` at each key that differs from the last, kept then; `undefined` is no
+ * key, the memory's start, so that a first `undefined` is no change and the next key after one is.
+ */
+export function onChange(): (key: string | undefined) => boolean {
   let last: string | undefined;
   return (key) => {
     const changed = key !== last;
@@ -1513,7 +1516,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       // A file its writer stopped writing reads as one heavy slot, whatever it says; a run already going is never touched.
       const slotsOld = heavyFile === undefined || settings.heavySlotsMaxAgeMs === undefined ? undefined : heavyStale(heavyFile, settings.heavySlotsMaxAgeMs);
       // Said once while it stays stale for the same cause: its age, which grows at each poll, is no new cause.
-      if (sayStale(slotsOld?.replace(/[0-9]/gu, "") ?? "") && slotsOld !== undefined) {
+      if (sayStale(slotsOld?.replace(/[0-9]/gu, "")) && slotsOld !== undefined) {
         io.err(`${settings.name}: ${escaped(String(heavyFile), PATH_SHOWN)} ${slotsOld}: read as one heavy slot\n`);
       }
       const heavyAllowed = at.heavy.slice(0, gpu || slotsOld !== undefined ? 1 : heavies.value);

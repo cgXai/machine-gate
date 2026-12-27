@@ -3912,6 +3912,11 @@ describe("onChange", () => {
     const seen = onChange();
     expect(["a", "a", "b", "a", "a"].map(seen)).toStrictEqual([true, false, true, true, false]);
   });
+
+  it("takes undefined as no key: no change at the start, a change from and back to a key", () => {
+    const seen = onChange();
+    expect([undefined, "a", undefined, undefined, "a"].map(seen)).toStrictEqual([false, true, true, false, true]);
+  });
 });
 
 /** The places the runs of `fake` started in, as its log records them, in order. */
