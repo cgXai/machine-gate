@@ -13,7 +13,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   held, a run given `--gpu` excepted, and only when both runs declared their cores and peak memory and both fit:
   their cores together at most the machine's less the light slots allowed now, its peak at most the free memory above
   the floor, read at admission and again once the place is made (a `second-heavy` record logs each verdict). A need
-  left undeclared, or a size or free memory that cannot be read, keeps it shut. A third waits, and a measure waits
+  left undeclared, or a size or free memory that cannot be read, keeps it shut, a reading's verdict naming its cause
+  as the waiting line does. A third waits, and a measure waits
   while either place is held. Any other text is said once and ignored. The file needs `heavy_slots_max_age`: its 2
   counts only while it is strictly younger than that, so one its writer stopped writing, one changed in the future
   and one whose age cannot be read all read as 1, said once. Its text and its age are all the lock reads of it; a

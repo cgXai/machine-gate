@@ -1091,17 +1091,19 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   };
   /**
    * Why the second heavy place refuses this run now, `undefined` when it fits (`secondHeavyRefusal`): the machine's
-   * size read here alone, the first run's declaration from the lock's file, the free memory `freePercent` read at
-   * `stage`, admission or just before the start; each verdict logged, the admission's once per change.
+   * size read here alone, the first run's declaration from the lock's file, the free memory `free` read at `stage`,
+   * admission or just before the start, a reading that failed refused with its cause; each verdict logged, the
+   * admission's once per change.
    */
-  const secondRefusal = (stage: "admission" | "start", freePercent: number | undefined, floorPercent: number, lightsAllowed: number): string | undefined => {
-    const size = readValue(readOf("sysctl", io.query(...SIZE_QUERY, readTimeoutMs), machineSize, "cores and memory size"));
+  const secondRefusal = (stage: "admission" | "start", free: Read<number>, floorPercent: number, lightsAllowed: number): string | undefined => {
+    const size = readOf("sysctl", io.query(...SIZE_QUERY, readTimeoutMs), machineSize, "cores and memory size");
+    const freePercent = readValue(free);
     const verdict =
-      size === undefined
-        ? "the machine's cores and memory cannot be read"
-        : freePercent === undefined
-          ? "the free memory cannot be read again"
-          : secondHeavyRefusal({ own: declaredNow, first: declarationOf(readOptional(join(lock, "declared"))), cores: size.cores, memoryBytes: size.memoryBytes, freePercent, floorPercent, lightSlots: lightsAllowed });
+      size.kind === "unread"
+        ? `the machine's cores and memory cannot be read: ${size.why}`
+        : free.kind === "unread"
+          ? `the free memory cannot be read again: ${free.why}`
+          : secondHeavyRefusal({ own: declaredNow, first: declarationOf(readOptional(join(lock, "declared"))), cores: size.value.cores, memoryBytes: size.value.memoryBytes, freePercent: free.value, floorPercent, lightSlots: lightsAllowed });
     const said = verdict ?? "fits";
     if (stage === "start" || logSecond(said)) {
       log({ event: "second-heavy", id: ticket.id, stage, free: freePercent ?? null, verdict: said });
@@ -1656,7 +1658,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         } else {
           // A measure takes the lock alone; a heavy run the first heavy place free of those the file allows now.
           for (const place of runClass === "measure" ? [lock] : heavyAllowed) {
-            const second = place === lock ? undefined : secondRefusal("admission", readValue(free), least.value, count.value);
+            const second = place === lock ? undefined : secondRefusal("admission", free, least.value, count.value);
             if (second !== undefined) {
               wait = { kind: "held", why: `the lock is held, and the second heavy place refused: ${second}` };
               break;
@@ -1670,7 +1672,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
                 break;
               }
               // The free memory read again just before the start: what freed since the poll's reading is not trusted.
-              const again = place === lock ? undefined : secondRefusal("start", readValue(readOf("memory_pressure", io.query(...MEMORY_QUERY, readTimeoutMs), freeMemory, "free percentage from 0 to 100")), least.value, count.value);
+              const again = place === lock ? undefined : secondRefusal("start", readOf("memory_pressure", io.query(...MEMORY_QUERY, readTimeoutMs), freeMemory, "free percentage from 0 to 100"), least.value, count.value);
               if (again !== undefined) {
                 remove(place);
                 wait = { kind: "held", why: `the lock is held, and the second heavy place refused: ${again}` };

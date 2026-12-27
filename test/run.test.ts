@@ -4107,24 +4107,29 @@ describe("run, a second heavy slot", () => {
     expect([placesStarted(edge), secondHeavy(edge)]).toStrictEqual([[`${edge.lock}.heavy.2`], [["admission", 50, "fits"], ["start", 50, "fits"]]]);
   });
 
-  it("refuses the second heavy place while the machine's cores and memory cannot be read, and asks for them only there", async () => {
-    const fake = slotted();
-    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
-    slotsSay(fake, "2\n");
-    fake.readings.size = undefined;
-    fake.steps.push(() => {
-      rmSync(fake.lock, { recursive: true, force: true });
-    });
-    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
-    const why = "the machine's cores and memory cannot be read";
-    expect([placesStarted(fake), waits(fake), secondHeavy(fake)]).toStrictEqual([[fake.lock], [["held", `the lock is held, and the second heavy place refused: ${why}`]], [["admission", 50, why]]]);
+  it("refuses the second heavy place while the machine's cores and memory cannot be read, saying why, and asks for them only there", async () => {
+    for (const [size, cause] of [
+      [undefined, "sysctl could not start (ENOENT)"],
+      ["ten\n", "sysctl printed no cores and memory size ('ten')"],
+    ] as const) {
+      const fake = slotted();
+      heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+      slotsSay(fake, "2\n");
+      fake.readings.size = size;
+      fake.steps.push(() => {
+        rmSync(fake.lock, { recursive: true, force: true });
+      });
+      expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+      const why = `the machine's cores and memory cannot be read: ${cause}`;
+      expect([size, placesStarted(fake), waits(fake), secondHeavy(fake)]).toStrictEqual([size, [fake.lock], [["held", `the lock is held, and the second heavy place refused: ${why}`]], [["admission", 50, why]]]);
+    }
     // The control: a run that never reaches the second place never asks.
     const alone = machine();
     expect(await runs(alone, [...FITTING, "x"])).toBe(0);
     expect(alone.queries.filter((query) => query.includes("hw.memsize"))).toStrictEqual([]);
   });
 
-  it("reads the free memory again once it made the second heavy place, and gives the place back when it cannot", async () => {
+  it("reads the free memory again once it made the second heavy place, and gives the place back when it cannot, saying why", async () => {
     const fake = slotted();
     heldBy(fake, fake.lock, 7, DECLARED_FIRST);
     writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
@@ -4141,7 +4146,7 @@ describe("run, a second heavy slot", () => {
       rmSync(fake.lock, { recursive: true, force: true });
     });
     expect(await runs(fake, [...FITTING, "x"])).toBe(0);
-    const why = "the free memory cannot be read again";
+    const why = "the free memory cannot be read again: memory_pressure printed no free percentage from 0 to 100 ('System-wide memory free percentage: lots%')";
     expect([placesStarted(fake), waits(fake)[0], secondHeavy(fake).slice(0, 2), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], ["held", `the lock is held, and the second heavy place refused: ${why}`], [["admission", 50, "fits"], ["start", null, why]], false]);
   });
 
