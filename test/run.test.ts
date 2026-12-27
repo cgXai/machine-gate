@@ -1551,6 +1551,17 @@ describe("run, the classes", () => {
     }
   });
 
+  it("takes the lock for a measure while another measure waits in the room or a reservation holds: measures are not ordered among themselves", async () => {
+    for (const entry of ["", `${reservationLine(START / 1000 - 60, START / 1000 + 3600, "s8")}\n`]) {
+      const fake = machine();
+      fake.started.set(8, "s8");
+      mkdirSync(`${fake.lock}.measure`, { recursive: true });
+      writeFileSync(join(`${fake.lock}.measure`, "8"), entry);
+      expect(await runs(fake, ["--measure", "x"])).toBe(0);
+      expect([entry, placesStarted(fake), waits(fake), fake.commands.length]).toStrictEqual([entry, [fake.lock], [], 1]);
+    }
+  });
+
   it("gives a light slot back when a measure entered the room as it took it", async () => {
     const fake = machine();
     fake.started.set(8, "s8");
@@ -4216,6 +4227,99 @@ describe("run, a second heavy slot", () => {
     fake.env["KILN_HEAVY_SLOTS_FILE"] = join(dirname(fake.lock), "heavyslots");
     expect(await runs(fake, ["x"])).toBe(2);
     expect([fake.err, fake.commands, existsSync(join(fake.state, "queue"))]).toStrictEqual([["error: kiln-gate: KILN_HEAVY_SLOTS_FILE is read only beside heavy_slots_max_age in the settings, so that a file its writer stopped writing goes stale (see: kiln-gate.sh --help)"], [], false]);
+  });
+
+  it("writes the declaration of each place it holds for its owner alone, the lock's and the second heavy place's", async () => {
+    const modes = (fake: Machine, place: string): RunIo => ({
+      ...fake.io,
+      start: (command, rest, env, tool) => {
+        fake.err.push(`mode ${(statSync(join(place, "declared")).mode & 0o777).toString(8)}`);
+        const started = fake.io.start(command, rest, env, tool);
+        fake.end(0);
+        return started;
+      },
+    });
+    const alone = machine();
+    expect(await run(["p", ...FITTING, "x"], modes(alone, alone.lock))).toBe(0);
+    const second = slotted();
+    heldBy(second, second.lock, 7, DECLARED_FIRST);
+    slotsSay(second, "2\n");
+    expect(await run(["p", ...FITTING, "x"], modes(second, `${second.lock}.heavy.2`))).toBe(0);
+    expect([alone.err, placesStarted(second), second.err]).toStrictEqual([["mode 600"], [`${second.lock}.heavy.2`], ["mode 600"]]);
+  });
+
+  it("logs the second heavy place's verdict at admission once while it stays the same, polls apart", async () => {
+    const fake = slotted();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    slotsSay(fake, "2\n");
+    // Two polls refused for the same cause, then the lock freed.
+    fake.steps.push(
+      () => undefined,
+      () => {
+        rmSync(fake.lock, { recursive: true, force: true });
+      },
+    );
+    expect(await runs(fake, ["--cores", "8", "--memory", "1024", "x"])).toBe(0);
+    const why = "9 cores declared, more than the 8 free beside 2 light slots";
+    expect([fake.sleeps.length, placesStarted(fake), secondHeavy(fake)]).toStrictEqual([2, [fake.lock], [["admission", 50, why]]]);
+  });
+
+  it("logs the second heavy place's verdict at its start each time, the same verdict included", async () => {
+    const fake = slotted();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    // Its start time beside its pid, so that the run reads the holder by identifying it as it reaps the lock.
+    writeFileSync(join(fake.lock, "holder"), JSON.stringify({ pid: 7, started: "s7" }));
+    slotsSay(fake, "2\n");
+    let reaps = 0;
+    // The free memory falls between the poll's reading and the start's at the first two polls, then stays.
+    fake.onIdentify.set(7, () => {
+      reaps += 1;
+      fake.readings.free = reaps <= 2 ? "31" : "50";
+    });
+    fake.steps.push(
+      () => {
+        fake.readings.free = "50";
+      },
+      () => {
+        fake.readings.free = "50";
+        rmSync(fake.lock, { recursive: true, force: true });
+      },
+    );
+    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+    const why = "1024 MiB declared, more than the 163 MiB free above the memory floor";
+    expect([placesStarted(fake), secondHeavy(fake).slice(0, 3), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], [["admission", 50, "fits"], ["start", 31, why], ["start", 31, why]], false]);
+  });
+
+  it("says a stale heavy slots' file once while its age grows a digit longer, the age no new cause", async () => {
+    const fake = slotted();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    // 999 s old at the first poll, 1000 s or more after its sleep.
+    slotsSay(fake, "2\n", 999_000);
+    fake.steps.push(
+      () => undefined,
+      () => {
+        rmSync(fake.lock, { recursive: true, force: true });
+      },
+    );
+    expect(await runs(fake, [...FITTING, "x"])).toBe(0);
+    const file = join(dirname(fake.lock), "heavyslots");
+    expect([fake.sleeps.every((ms) => ms >= 1000), fake.sleeps.length, placesStarted(fake), fake.err.filter((line) => line.includes("heavy slot"))]).toStrictEqual([
+      true,
+      2,
+      [fake.lock],
+      [`kiln-gate: ${file} is 999 s old, not younger than 180 s: read as one heavy slot`],
+    ]);
+  });
+
+  it("never gives the second heavy place to a measure: it waits for the lock, whatever the file says and both declare", async () => {
+    const fake = slotted();
+    heldBy(fake, fake.lock, 7, DECLARED_FIRST);
+    slotsSay(fake, "2\n");
+    fake.steps.push(() => {
+      rmSync(fake.lock, { recursive: true, force: true });
+    });
+    expect(await runs(fake, ["--measure", ...FITTING, "x"])).toBe(0);
+    expect([placesStarted(fake), waits(fake), secondHeavy(fake), existsSync(`${fake.lock}.heavy.2`)]).toStrictEqual([[fake.lock], [["held", "the places it may take are held"]], [], false]);
   });
 
   it("refuses a call inside the second heavy place it holds", async () => {
