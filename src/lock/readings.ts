@@ -130,6 +130,20 @@ export function lightSlotsReader(tool: string, path: string): Reader<number> {
   return reader(tool, path, (value) => LIGHT_SLOTS.test(value), Number, `count of light slots from 1 to ${String(MOST_LIGHT_SLOTS)}`);
 }
 
+/**
+ * The most heavy slots the heavy slots file may allow: `places` makes this many, so that every one a run may hold is
+ * seen; a second heavy run is for a quiet machine, so no more than one goes beside the first.
+ */
+export const MOST_HEAVY_SLOTS = 2;
+
+/** A count of heavy slots as the heavy slots file accepts it: 1 or 2 (its last digit held equal to MOST_HEAVY_SLOTS by the readings test). */
+export const HEAVY_SLOTS = /^[12]$/u;
+
+/** The heavy slots' reader: the file's count, else the fallback the settings give. */
+export function heavySlotsReader(tool: string, path: string): Reader<number> {
+  return reader(tool, path, (value) => HEAVY_SLOTS.test(value), Number, `count of heavy slots, 1 or ${String(MOST_HEAVY_SLOTS)}`);
+}
+
 /** The memory floor's reader, in percent: the file's whole number, else its fallback, the settings'. */
 export function floorReader(tool: string, path: string): Reader<number> {
   // The key's own range: a floor above 100% would hold every run for ever.

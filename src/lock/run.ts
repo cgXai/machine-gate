@@ -51,11 +51,12 @@ import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ordered, type Policy, type RunClass, type Ticket } from "./admission.ts";
 import { livesBy, type Child, type Reading } from "./child.ts";
-import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
+import { absent, fileText, lockParentProblem, readOptional, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
 import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
-import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
+import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, heavySlotsReader, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
 import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, variable as prefixed, type Settings, type Variable } from "./settings.ts";
+import { coresOf, type Declaration, declarationOf, machineSize, memoryOf, MOST_CORES, MOST_MEMORY_MIB, secondHeavyRefusal, SIZE_QUERY, slotsStale } from "./fit.ts";
 import { directoryState, type Edit, type Snapshot, type State } from "./state.ts";
 import { idleShare, MACOS_BUNDLE, percentOf, shareOf, type Idleness } from "./idle-app.ts";
 import { active, factsOf, modeCommand, readMode } from "./mode.ts";
@@ -159,8 +160,11 @@ export function saidKey(wait: { readonly kind: WaitKind; readonly why: string } 
   return `${wait?.kind ?? ""}/${wait === undefined || wait.kind === "queue" ? "" : wait.why}`;
 }
 
-/** A memory of the last key it was given: `true` at the first key and at each one that differs from the last, kept then. */
-export function onChange(): (key: string) => boolean {
+/**
+ * A memory of the last key it was given: `true` at each key that differs from the last, kept then; `undefined` is no
+ * key, the memory's start, so that a first `undefined` is no change and the next key after one is.
+ */
+export function onChange(): (key: string | undefined) => boolean {
   let last: string | undefined;
   return (key) => {
     const changed = key !== last;
@@ -401,6 +405,8 @@ function usageOf(script: string, classVariable: string, hooks: Hooks): string {
     `${pad}${script} --help`,
     `Runs <command> once the machine has room for its class, heavy unless a class flag or ${classVariable} says`,
     "otherwise, and exits with its code. A command that opens with -- comes after a literal --.",
+    "Among the flags, --cores <n> and --memory <MiB> declare the cores and the peak memory it needs: a claim written",
+    "into its ticket and trusted, which nothing measures or enforces while it runs.",
     "",
   ].join("\n");
 }
@@ -581,6 +587,12 @@ export function ticketId(host: string, pid: number, token: string): string {
 /** The class flags. */
 const CLASS_FLAGS = ["--light", "--heavy", "--measure"] as const;
 
+/** The range of a declaration of cores, as its refusal says it. */
+const CORES_RANGE = `a whole number of cores from 1 to ${String(MOST_CORES)}, without a leading zero`;
+
+/** The range of a declaration of peak memory, as its refusal says it. */
+const MEMORY_RANGE = `a whole number of MiB from 0 to ${String(MOST_MEMORY_MIB)}, without a leading zero`;
+
 /**
  * The parsed command line: the class, the grant asked for (the grants hook's option and its id, right after `--heavy`,
  * with the hooks that claim it), whether the run takes the GPU slot (`--gpu`, before or after the class) and the
@@ -594,11 +606,13 @@ export function parse(
   args: readonly string[],
   variable: string | undefined,
   hooks: Pick<Hooks, "keep" | "grants"> = INERT_HOOKS,
-): { readonly runClass: RunClass; readonly first?: { readonly id: string; readonly grants: GrantHooks }; readonly gpu?: true; readonly name: string; readonly args: readonly string[] } | { readonly error: string } {
+): { readonly runClass: RunClass; readonly first?: { readonly id: string; readonly grants: GrantHooks }; readonly gpu?: true; readonly declared?: Declaration; readonly name: string; readonly args: readonly string[] } | { readonly error: string } {
   // The hints name the entry as one shell word, escaped; the keep hook quotes its own.
   const script = scriptShown(entry);
   let flag: (typeof CLASS_FLAGS)[number] | undefined;
   let gpu = false;
+  let cores: number | undefined;
+  let memoryMiB: number | undefined;
   let first: string | undefined;
   /** The hooks that claim a grant, once their option is given. */
   let grants: GrantHooks | undefined;
@@ -620,6 +634,25 @@ export function parse(
       }
       gpu = true;
       at += 1;
+    } else if (word === "--cores" || word === "--memory") {
+      const isCores = word === "--cores";
+      if ((isCores ? cores : memoryMiB) !== undefined) {
+        return { error: usageError(tool, `${word} given twice; give it once`, script) };
+      }
+      const value = args[at + 1];
+      if (value === undefined) {
+        return { error: usageError(tool, `${word} needs a number of ${isCores ? "cores" : "MiB"}`, script) };
+      }
+      const amount = isCores ? coresOf(value) : memoryOf(value);
+      if (amount === undefined) {
+        return { error: usageError(tool, `${word} takes ${isCores ? CORES_RANGE : MEMORY_RANGE} (given: '${wordShown(value)}')`, script) };
+      }
+      if (isCores) {
+        cores = amount;
+      } else {
+        memoryMiB = amount;
+      }
+      at += 2;
     } else if (word === "--keep") {
       // A change of the keep file is the whole command line, alone, as a reservation is.
       const form = hooks.keep?.form(entry);
@@ -676,7 +709,8 @@ export function parse(
     return { error: usageError(tool, `the command is empty`, script) };
   }
   // `first` is a grant's id here: one missing or empty was refused above; `String` only types it.
-  return { runClass, ...(grants === undefined ? {} : { first: { id: String(first), grants } }), ...(gpu ? { gpu } : {}), name, args: rest };
+  const declared = { ...(cores === undefined ? {} : { cores }), ...(memoryMiB === undefined ? {} : { memoryMiB }) };
+  return { runClass, ...(grants === undefined ? {} : { first: { id: String(first), grants } }), ...(gpu ? { gpu } : {}), ...(cores === undefined && memoryMiB === undefined ? {} : { declared }), name, args: rest };
 }
 
 /** A variable of the run's environment as a shell's `${VAR:-default}` reads it: empty is unset, so that `VAR= cmd` unsets it. */
@@ -712,6 +746,15 @@ export function settingUsage(env: Readonly<Record<string, string | undefined>>, 
   if (setting(env, prefixed(settings, "STATE_DIR")) !== undefined && (lock === undefined || lock === settings.lock)) {
     return usageError(settings.name, `${prefixed(settings, "STATE_DIR")} is read only beside a lock ${prefixed(settings, "LOCK")} names in place of the settings' (${settings.lock}), so that each lock keeps one store`, script);
   }
+  // A declaration a hook gives that is no number is refused, as the flag's is, never read as none.
+  const cores = setting(env, prefixed(settings, "CORES"));
+  if (cores !== undefined && coresOf(cores) === undefined) {
+    return usageError(settings.name, `${prefixed(settings, "CORES")} must be ${CORES_RANGE} (given: '${escaped(cores, 40)}')`, script);
+  }
+  const memory = setting(env, prefixed(settings, "MEMORY"));
+  if (memory !== undefined && memoryOf(memory) === undefined) {
+    return usageError(settings.name, `${prefixed(settings, "MEMORY")} must be ${MEMORY_RANGE} (given: '${escaped(memory, 40)}')`, script);
+  }
   return undefined;
 }
 
@@ -733,6 +776,8 @@ export function settingsOf(
   readonly floorFile: string | undefined;
   readonly diskFile: string | undefined;
   readonly slotsFile: string | undefined;
+  /** The heavy slots' file, if any. */
+  readonly heavyFile: string | undefined;
   readonly stateDir: string;
   readonly sharedPollMs: number;
   readonly readTimeoutMs: number;
@@ -756,6 +801,7 @@ export function settingsOf(
     floorFile: read("MEMORY_FLOOR_FILE") ?? settings.memoryFloorFile,
     diskFile: read("DISK_FLOOR_FILE") ?? settings.diskFloorFile,
     slotsFile: read("LIGHT_SLOTS_FILE") ?? settings.lightSlotsFile,
+    heavyFile: read("HEAVY_SLOTS_FILE") ?? settings.heavySlotsFile,
     // One store per lock: the settings' beside the settings' lock, else beside the lock the variable names, unless set (`settingUsage`).
     stateDir: read("STATE_DIR") ?? (lock === settings.lock ? (settings.stateDir ?? `${lock}.state`) : `${lock}.state`),
     sharedPollMs: settings.sharedPollMs,
@@ -878,9 +924,21 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     return 2;
   }
   // `granted` holds `first` when the command line gave one, and nothing otherwise, as the ticket takes it.
-  const { runClass, name, args: commandArgs, gpu = false, first } = parsed;
+  const { runClass, name, args: commandArgs, gpu = false, first, declared } = parsed;
+  // What it declares: the flag's, else the variable's (its form checked by `settingUsage`, so read as the number it
+  // writes), each only when given, so that a need left undeclared is told apart from one declared as zero.
+  const coresGiven = declared?.cores ?? given("CORES");
+  const memoryGiven = declared?.memoryMiB ?? given("MEMORY");
+  const declaredNow: Declaration = { ...(coresGiven === undefined ? {} : { cores: Number(coresGiven) }), ...(memoryGiven === undefined ? {} : { memoryMiB: Number(memoryGiven) }) };
+  // The ticket's, in the queue's shared format, which requires both: today's one core and no memory where none is given.
+  const needs = { cores: declaredNow.cores ?? 1, memoryMiB: declaredNow.memoryMiB ?? 0 };
   const command = [name, ...commandArgs];
-  const { lock, pollMs, calm, disturbersFile, disturbersRequired, ceilingFile, floorFile, diskFile, slotsFile, stateDir, sharedPollMs, readTimeoutMs } = settingsOf(io.env, settings);
+  const { lock, pollMs, calm, disturbersFile, disturbersRequired, ceilingFile, floorFile, diskFile, slotsFile, heavyFile, stateDir, sharedPollMs, readTimeoutMs } = settingsOf(io.env, settings);
+  // The settings refuse their own heavy slots file without a most age; one the variable names is held to the same.
+  if (heavyFile !== undefined && settings.heavySlotsMaxAgeMs === undefined) {
+    io.err(`${usageError(settings.name, `${prefixed(settings, "HEAVY_SLOTS_FILE")} is read only beside heavy_slots_max_age in the settings, so that a file its writer stopped writing goes stale`, script)}\n`);
+    return 2;
+  }
   /**
    * How a tolerated app is judged idle: the one detector, under the active mode's share, read at each admission poll
    * only, so that a measure's guard keeps the mode it was admitted under.
@@ -1011,8 +1069,47 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   const floor = overridden(settings.name, floorFile, (path) => floorReader(settings.name, path));
   const diskFloor = overridden(settings.name, diskFile, (path) => diskFloorReader(settings.name, path));
   const lightSlots = overridden(settings.name, slotsFile, (path) => lightSlotsReader(settings.name, path));
+  const heavySlots = overridden(settings.name, heavyFile, (path) => heavySlotsReader(settings.name, path));
   /** Whether the waiting line's reason changed since it was last said (`saidKey`): said once, and again at each change, never per poll. */
   const sayWait = onChange();
+  /** Whether the second heavy place's verdict at admission changed since it was last logged: logged once per change, never per poll. */
+  const logSecond = onChange();
+  /** Whether the heavy slots file's staleness changed since it was last said: said once while it stays stale. */
+  const sayStale = onChange();
+  /**
+   * Why the heavy slots file is stale now, `undefined` while it counts or while there is none (`slotsStale`): its age
+   * the only thing read besides its text, the reason a governor wrote 2 being its own; one whose age cannot be read is stale.
+   */
+  const heavyStale = (file: string, mostMs: number): string | undefined => {
+    let changed: number | undefined;
+    try {
+      changed = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    } catch (error: unknown) {
+      return `cannot be read (${escaped(String(Reflect.get(Object(error), "code")), 40)})`;
+    }
+    return changed === undefined ? undefined : slotsStale(changed, io.now(), mostMs);
+  };
+  /**
+   * Why the second heavy place refuses this run now, `undefined` when it fits (`secondHeavyRefusal`): the machine's
+   * size read here alone, the first run's declaration from the lock's file, the free memory `free` read at `stage`,
+   * admission or just before the start, a reading that failed refused with its cause; each verdict logged, the
+   * admission's once per change.
+   */
+  const secondRefusal = (stage: "admission" | "start", free: Read<number>, floorPercent: number, lightsAllowed: number): string | undefined => {
+    const size = readOf("sysctl", io.query(...SIZE_QUERY, readTimeoutMs), machineSize, "cores and memory size");
+    const freePercent = readValue(free);
+    const verdict =
+      size.kind === "unread"
+        ? `the machine's cores and memory cannot be read: ${size.why}`
+        : free.kind === "unread"
+          ? `the free memory cannot be read again: ${free.why}`
+          : secondHeavyRefusal({ own: declaredNow, first: declarationOf(readOptional(join(lock, "declared"))), cores: size.value.cores, memoryBytes: size.value.memoryBytes, freePercent: free.value, floorPercent, lightSlots: lightsAllowed });
+    const said = verdict ?? "fits";
+    if (stage === "start" || logSecond(said)) {
+      log({ event: "second-heavy", id: ticket.id, stage, free: freePercent ?? null, verdict: said });
+    }
+    return verdict;
+  };
   /**
    * Whether the wait's kind, the machine's bound or the guard's reason for its kinds (`calm`, `unseen`) changed since
    * it was last logged (`kind/bound/reason`), so that a wait is logged once per change of any of them, never per poll:
@@ -1157,7 +1254,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       }
     }
     return store.change((snapshot, edit) => {
-      edit.enqueue(ticket);
+      edit.enqueue(ticket, needs);
       enqueued = true;
       const loaded = prioritiesNow();
       if (loaded.said !== saidPriorities) {
@@ -1292,6 +1389,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         writeFileSync(join(one, "pid"), `${String(io.pid)}\n`, { mode: 0o600 });
         writeFileSync(join(one, "command"), `${command.join(" ")}\n`, { mode: 0o600 });
         writeFileSync(join(one, "class"), `${runClass}\n`, { mode: 0o600 });
+        writeFileSync(join(one, "declared"), `${JSON.stringify(declaredNow)}\n`, { mode: 0o600 });
       }
       sweeper.record();
       await dequeue();
@@ -1414,7 +1512,17 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       const count = lightSlots(current.lightSlots);
       // The light slots a run may take now: the first ones the slots file allows.
       const allowed = at.slots.slice(0, count.value);
-      for (const bound of [most, least, room, count]) {
+      // The heavy places a heavy run may take now: the lock, and a second one only while the heavy slots' file says 2,
+      // and never for a GPU run, which the one GPU slot holds to one at a time beside a heavy run that uses no GPU.
+      const heavies = heavySlots(settings.heavySlots);
+      // A file its writer stopped writing reads as one heavy slot, whatever it says; a run already going is never touched.
+      const slotsOld = heavyFile === undefined || settings.heavySlotsMaxAgeMs === undefined ? undefined : heavyStale(heavyFile, settings.heavySlotsMaxAgeMs);
+      // Said once while it stays stale for the same cause: its age, which grows at each poll, is no new cause.
+      if (sayStale(slotsOld?.replace(/[0-9]/gu, "")) && slotsOld !== undefined) {
+        io.err(`${settings.name}: ${escaped(String(heavyFile), PATH_SHOWN)} ${slotsOld}: read as one heavy slot\n`);
+      }
+      const heavyAllowed = at.heavy.slice(0, gpu || slotsOld !== undefined ? 1 : heavies.value);
+      for (const bound of [most, least, room, count, heavies]) {
         if (bound.said !== undefined) {
           io.err(`${bound.said}\n`);
         }
@@ -1443,6 +1551,15 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           }
           if (lights) {
             wait = { kind: "lights", why: "a light run is going" };
+          } else {
+            // A heavy run on a second place holds a measure back as the lock's holder does: its room is the whole machine.
+            const others = await at.othersHeavyRun();
+            if (typeof others === "object") {
+              return notAPlace(others.place, others.refused);
+            }
+            if (others) {
+              wait = { kind: "held", why: "a heavy run is going" };
+            }
           }
         }
       } else {
@@ -1539,20 +1656,43 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           // Every slot it may take is held: said as such, since the lock's holder is not what it waits for.
           wait ??= { kind: "held", why: `${String(allowed.length)} of ${String(allowed.length)} light slots are taken` };
         } else {
-          if (!made(lock)) {
-            const lockRefused = await at.reap(lock);
-            if (lockRefused !== undefined) {
-              return notAPlace(lock, lockRefused);
+          // A measure takes the lock alone; a heavy run the first heavy place free of those the file allows now.
+          for (const place of runClass === "measure" ? [lock] : heavyAllowed) {
+            const second = place === lock ? undefined : secondRefusal("admission", free, least.value, count.value);
+            if (second !== undefined) {
+              wait = { kind: "held", why: `the lock is held, and the second heavy place refused: ${second}` };
+              break;
             }
-          } else if (gpu && !made(at.gpu)) {
-            remove(lock);
-            const gpuHeldRefused = await at.reap(at.gpu);
-            if (gpuHeldRefused !== undefined) {
-              return notAPlace(at.gpu, gpuHeldRefused);
+            if (made(place)) {
+              // A second heavy place is made beside the lock's holder, so a measure that came meanwhile is seen here, as a light slot's is.
+              const door = place === lock ? undefined : at.measureWaits(io.pid);
+              if (door !== undefined) {
+                remove(place);
+                wait = DOOR_SAID[door];
+                break;
+              }
+              // The free memory read again just before the start: what freed since the poll's reading is not trusted.
+              const again = place === lock ? undefined : secondRefusal("start", readOf("memory_pressure", io.query(...MEMORY_QUERY, readTimeoutMs), freeMemory, "free percentage from 0 to 100"), least.value, count.value);
+              if (again !== undefined) {
+                remove(place);
+                wait = { kind: "held", why: `the lock is held, and the second heavy place refused: ${again}` };
+                break;
+              }
+              if (gpu && !made(at.gpu)) {
+                remove(place);
+                const gpuHeldRefused = await at.reap(at.gpu);
+                if (gpuHeldRefused !== undefined) {
+                  return notAPlace(at.gpu, gpuHeldRefused);
+                }
+                wait = { kind: "gpu", why: "a GPU run is going" };
+                break;
+              }
+              return await hold(place);
             }
-            wait = { kind: "gpu", why: "a GPU run is going" };
-          } else {
-            return await hold(lock);
+            const placeRefused = await at.reap(place);
+            if (placeRefused !== undefined) {
+              return notAPlace(place, placeRefused);
+            }
           }
         }
       }

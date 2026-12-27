@@ -179,7 +179,7 @@ export interface Machine {
    * process's, whether it runs at all and its status, and which of launchd (pid 1) and this run (`SELF`) it lists first,
    * as a real listing always does, this run under the name `self` (Node's, `node`, unless a test renames it).
    */
-  readonly readings: { free: string; load: string; kib: number; calm: boolean; ps: string | undefined; psStatus: number; processes: string[]; listed: boolean; listStatus: number; controls: readonly number[]; self: string };
+  readonly readings: { free: string; load: string; kib: number; calm: boolean; ps: string | undefined; psStatus: number; processes: string[]; listed: boolean; listStatus: number; controls: readonly number[]; self: string; size: string | undefined };
   /** The errors the store's writes of its mutex time throw, one per write, in order; a write with none left writes (a disk that fills, then frees). */
   readonly writeRefusals: Error[];
   /** Every query the run made, its command and arguments joined by spaces, in order. */
@@ -248,7 +248,7 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
     prefix,
     script: under.script,
     writeRefusals: [],
-    readings: { free: "50", load: "1.0", kib: 50 * 1_048_576, calm: false, ps: undefined, psStatus: 0, processes: [], listed: true, listStatus: 0, controls: [1, SELF], self: "node" },
+    readings: { free: "50", load: "1.0", kib: 50 * 1_048_576, calm: false, ps: undefined, psStatus: 0, processes: [], listed: true, listStatus: 0, controls: [1, SELF], self: "node", size: "10\n17179869184\n" },
     queries: [],
     timeouts: [],
     identifyTimeouts: [],
@@ -320,6 +320,9 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
         }
         if (asked === JSON.stringify(["/usr/bin/env", "LC_ALL=C", "/bin/df", "-k", "/"])) {
           return { status: 0, stdout: `Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1 100000000 1 ${String(fake.readings.kib)} 1% /\n`, stderr: "" };
+        }
+        if (asked === JSON.stringify(["/usr/bin/env", "LC_ALL=C", "/usr/sbin/sysctl", "-n", "hw.ncpu", "hw.memsize"])) {
+          return fake.readings.size === undefined ? NOT_STARTED : { status: 0, stdout: fake.readings.size, stderr: "" };
         }
         if (asked === JSON.stringify(LIST_ARGS)) {
           const controls = fake.readings.controls.map((pid) => (pid === 1 ? "    1     0 /sbin/launchd" : `${String(pid).padStart(5)}     1 ${fake.readings.self}`));

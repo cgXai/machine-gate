@@ -16,6 +16,7 @@ disk_floor = 12
 disk_floor_file = /tmp/kiln.mindisk
 light_slots = 2
 light_slots_file = /tmp/kiln.lightslots
+heavy_slots_max_age = 180
 disturbers_file = kiln.disturbers
 
 [mode away]

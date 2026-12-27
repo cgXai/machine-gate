@@ -98,8 +98,8 @@ refused (exit 2), and so is `--help` among other words; a command that itself op
 | Class | Runs beside | Meant for |
 |---|---|---|
 | `--light` | up to `light_slots` light runs (2 by default, 1 to 8), beside one heavy run | lint, one package's tests, a type check |
-| `--heavy` | the light runs; one heavy run at a time | full test suites, large builds, mutation testing |
-| `--measure` | nothing: it takes the place heavy runs take, so it waits until no heavy and no light run is going | benchmarks and timings that need a quiet machine |
+| `--heavy` | the light runs; one heavy run at a time, or two while the file `heavy_slots_file` names says 2: the second only for a run that declares `--cores` and `--memory` beside a first run that did, both fitting the cores and the memory free, never for a `--gpu` run | full test suites, large builds, mutation testing |
+| `--measure` | nothing: it takes the place the first heavy run takes, so it waits until no heavy and no light run is going | benchmarks and timings that need a quiet machine |
 
 - **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless a
   priorities file ranks them (`priorities_file`, below). A light or heavy run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
@@ -107,6 +107,15 @@ refused (exit 2), and so is `--help` among other words; a command that itself op
 - **A waiting measure holds back new runs.** While a measure waits, no new light or heavy run starts, so the machine
   drains for it.
 - **`--gpu`.** Beside a class, it makes the run one GPU run at a time machine-wide.
+- **A second heavy run.** `heavy_slots_file` names a file whose writer, a governor that watches the machine, says 1
+  or 2; the lock reads its text and its age, nothing else, and does not know why it says 2. Its 2 counts only while
+  the file is strictly younger than `heavy_slots_max_age`, which it needs: a file not written since, one changed in
+  the future and one whose age cannot be read read as 1, said once. A second heavy run already going is never
+  stopped or paused when the file goes stale: only the next admissions read it.
+- **`--cores <n>` and `--memory <MiB>`.** Beside a class, they declare the cores (1 to 256) and the peak memory (0 to
+  1048576 MiB) the run needs, written into its ticket; `<prefix>CORES` and `<prefix>MEMORY` declare them where no flag
+  does, as a hook may. Nothing declared is one core and no memory. A declaration is a claim the lock trusts: nothing
+  measures or enforces it while the run goes.
 - **`--reserve <pid> --for <duration>`.** A campaign of several measures reserves the machine for the process `<pid>`:
   while it lives and until the end (at most 4 h; `90m`, `4h`), no new light or heavy run starts; measures still run.
 - **A crashed wrapper.** If the `machine-gate` process dies while its command still runs, the place stays held until the
@@ -239,6 +248,9 @@ twice.
 | `disk_floor_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/disk-floor` | no | none: no file |
 | `light_slots` | whole number | `2` | a count of light slots from 1 to 8 | `3` | yes | our choice: two short checks beside one heavy run |
 | `light_slots_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/light-slots` | no | none: no file |
+| `heavy_slots` | whole number | `1` | a count of heavy slots, 1 or 2 | `2` | no | our choice: one heavy run at a time; a second only on a quiet machine, by a file a governor writes |
+| `heavy_slots_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/heavy-slots` | no | none: no file |
+| `heavy_slots_max_age` | seconds | none | a whole number of seconds from 1 to 86400 (one day): digits only, no sign, point, exponent or leading zero | `180` | no | none: given with heavy_slots_file, which needs it |
 | `disturbers_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/machine-gate/disturbers` | no | none: no disturbers |
 | `calm_process` | text | none | a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>) | `Backup Agent` | no | none: no calm process |
 | `tolerate` | names | none | a list of process names, separated by commas, each given once, each as a process is (calm_process) | `Media Player, Chat` | yes | none: no app tolerated |
@@ -304,6 +316,8 @@ only.
 | `<prefix>STATE_DIR` | The store's directory, beside a lock `<prefix>LOCK` names in place of the settings' only |
 | `<prefix>POLL` | The waiting poll in seconds, in place of the settings' |
 | `<prefix>CLASS` | The class of a run given no class flag: light, heavy or measure |
+| `<prefix>CORES` | The cores a run given no `--cores` declares, a claim written into its ticket and trusted, never enforced |
+| `<prefix>MEMORY` | The peak memory in MiB a run given no `--memory` declares, a claim written into its ticket and trusted, never enforced |
 | `<prefix>HELD` | Set by the lock for its command: the lock and the supervisor's pid, by which a nested run under the same lock is refused |
 | `<prefix>GPU` | Set by the lock for a run that holds the GPU slot (`--gpu`): the slot and the supervisor's pid |
 | `<prefix>SESSION` | The run's label in the log and the queue, its checkout when unset |
@@ -312,6 +326,7 @@ only.
 | `<prefix>MEMORY_FLOOR_FILE` | The memory floor's file, in place of the settings' |
 | `<prefix>DISK_FLOOR_FILE` | The disk floor's file, in place of the settings' |
 | `<prefix>LIGHT_SLOTS_FILE` | The light slots' file, in place of the settings' |
+| `<prefix>HEAVY_SLOTS_FILE` | The heavy slots' file, in place of the settings' |
 | `<prefix>DISTURBERS_FILE` | The disturbers file, in place of the settings' (it may then be missing) |
 | `<prefix>CALM_PROCESS` | One more process a measure waits on, in place of the settings' |
 <!-- settings-variables:end -->
