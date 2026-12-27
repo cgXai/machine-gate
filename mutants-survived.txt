@@ -7,8 +7,8 @@
 # seam of the tests can stage yet.
 src/lock/files.ts:23:23 Survived ObjectLiteral
 src/lock/files.ts:23:32 Survived BooleanLiteral
-src/lock/state.ts:302:70 Survived ObjectLiteral
-src/lock/state.ts:302:88 Survived BooleanLiteral
+src/lock/state.ts:310:70 Survived ObjectLiteral
+src/lock/state.ts:310:88 Survived BooleanLiteral
 src/lock/places.ts:214:9 Survived ConditionalExpression
 src/lock/places.ts:214:29 Survived BlockStatement
 src/lock/places.ts:224:26 Survived ObjectLiteral
