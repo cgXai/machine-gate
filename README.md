@@ -64,14 +64,15 @@ npm install --global machine-gate
 machine-gate --light echo hello
 ```
 
-From a clone, with pnpm as `packageManager` names it (Node runs the TypeScript sources directly):
+From a clone (Node runs the TypeScript sources directly, and the tool has no dependencies):
 
 ```sh
 git clone https://github.com/cgXai/machine-gate.git
 cd machine-gate
-pnpm install --frozen-lockfile
 ./machine-gate --light echo hello
 ```
+
+`pnpm install --frozen-lockfile`, with pnpm as `packageManager` names it, is needed only to run the checks.
 
 ## Known limits
 
@@ -169,6 +170,9 @@ comments, every key below known and given at most once, its value in its range; 
 `machine-gate`, since the refused file's own `name` is not read. An empty file, or a missing per-user file, means the
 defaults; a file `MACHINE_GATE_SETTINGS` names that does not exist is refused, exit 2, so that a mistyped name never
 runs on the defaults, out of the lock the others share. A path is absolute, under `~/`, or relative to the settings file's directory.
+`~/`, and every default path under it, is the home directory the system's user database gives, not `$HOME`, so that
+a run cannot leave the lock the others share by changing `HOME`. To try it in a sandbox, name a settings file with
+`MACHINE_GATE_SETTINGS` and give `lock`, `state_dir` and every other path in it as absolute paths in the sandbox.
 
 The run classes are mechanism, fixed. What is yours is in the file: the bounds, the slots, the disturbers, the modes and
 the rules that choose them, and the names: `prefix` sets the prefix of every variable below, and `name` the word every
@@ -235,7 +239,7 @@ twice.
 | `memory_floor_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/memory-floor` | no | none: no file |
 | `load_ceiling` | number or off | `15` | a load: digits, then at most one point and two digits; or off, for no load bound, every run then started whatever the load, read or not | `8` | yes | estimate, to check: a count, not a share of the cores, set for a machine of about ten cores |
 | `load_ceiling_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/load-ceiling` | no | none: no file |
-| `disk_floor` | number | `12` | a number: digits, then at most one point and two digits | `20` | yes | estimate, to check: room for one more large build directory |
+| `disk_floor` | number | `12` | a number of GiB: digits, then at most one point and two digits | `20` | yes | estimate, to check: room for one more large build directory |
 | `disk_floor_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/disk-floor` | no | none: no file |
 | `light_slots` | whole number | `2` | a count of light slots from 1 to 8 | `3` | yes | our choice: two short checks beside one heavy run |
 | `light_slots_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/light-slots` | no | none: no file |

@@ -206,7 +206,7 @@ describe("the settings file's parser", () => {
       ["load_ceiling", "OFF", "a load: digits, then at most one point and two digits; or off, for no load bound, every run then started whatever the load, read or not"],
       ["load_ceiling", "1e3", "a load: digits, then at most one point and two digits; or off, for no load bound, every run then started whatever the load, read or not"],
       ["load_ceiling", ".5", "a load: digits, then at most one point and two digits; or off, for no load bound, every run then started whatever the load, read or not"],
-      ["disk_floor", "12.", "a number: digits, then at most one point and two digits"],
+      ["disk_floor", "12.", "a number of GiB: digits, then at most one point and two digits"],
       ["light_slots", "1", undefined],
       ["light_slots", "8", undefined],
       ["light_slots", "0", "a count of light slots from 1 to 8"],

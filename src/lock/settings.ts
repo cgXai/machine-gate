@@ -213,7 +213,7 @@ const KINDS = {
   timeout: { type: "seconds", range: `a number of seconds from ${String(READ_TIMEOUT_LEAST_MS / 1000)} to ${String(READ_TIMEOUT_MOST_S)}: digits, then at most one point and three digits`, test: (value: string) => secondsWithin(value, READ_TIMEOUT_LEAST_MS, READ_TIMEOUT_MOST_S) },
   share: { type: "number", range: "a share of one core in percent, above 0 and at most 100: digits, then at most one point and one digit", test: (value: string) => SHARE.test(value) && Number(value) > 0 && Number(value) <= 100 },
   percent: { type: "whole number", range: "a whole percent from 0 to 100", test: (value: string) => percent(value) !== undefined },
-  number: { type: "number", range: "a number: digits, then at most one point and two digits", test: inHundredths },
+  number: { type: "number", range: "a number of GiB: digits, then at most one point and two digits", test: inHundredths },
   ceiling: { type: "number or off", range: `a load: digits, then at most one point and two digits; or ${NO_CEILING}, for no load bound, every run then started whatever the load, read or not`, test: ceilingWell },
   slots: { type: "whole number", range: `a count of light slots from 1 to ${String(MOST_LIGHT_SLOTS)}`, test: (value: string) => LIGHT_SLOTS.test(value) },
   process: { type: "text", range: nameRange(), test: (value: string) => wrongWith(value, new Set()) === undefined },
