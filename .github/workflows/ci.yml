@@ -54,8 +54,8 @@ jobs:
           head -1 "$RUNNER_TEMP/help.txt" | grep -qxF "usage: $RUNNER_TEMP/package/machine-gate [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]"
   mutants:
     runs-on: macos-latest
-    # Not yet measured in CI: set from one run of the job alone once it is.
-    timeout-minutes: 90
+    # Its runs on this runner have taken 56 to 86 minutes.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
