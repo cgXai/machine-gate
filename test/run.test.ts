@@ -309,10 +309,10 @@ describe("the settings", () => {
     expect([sessionOf({ KILN_SESSION: "audio-3" }, "/c", { prefix: "KILN_" }), sessionOf({ KILN_SESSION: "" }, "/c", { prefix: "KILN_" }), sessionOf({}, "/c", { prefix: "KILN_" })]).toStrictEqual(["audio-3", "/c", "/c"]);
     const gits = new Set(["/a/clone", "/a/clone/sub/worktree"]);
     expect(["/a/clone", "/a/clone/x/y", "/a/clone/sub/worktree/z", "/b/c", "/"].map((cwd) => checkoutOf(cwd, (dir) => gits.has(dir)))).toStrictEqual(["/a/clone", "/a/clone", "/a/clone/sub/worktree", "/b/c", "/"]);
-    expect(ticketId("Mac mini.local", 42, "ab-cd-ef")).toBe("Mac_mini.local-42-abcdef");
+    expect(ticketId("build host.local", 42, "ab-cd-ef")).toBe("build_host.local-42-abcdef");
     expect(ticketId("h".repeat(200), 42, "t".repeat(40))).toBe(`${"h".repeat(64)}-42-${"t".repeat(12)}`);
     expect(ticketId("", 42, "")).toBe("-42-");
-    expect(["Mac mini.local", "h".repeat(200), "", ".", "é/..", "a\nb"].map((host) => validId(ticketId(host, 2 ** 53 - 1, "z".repeat(99))))).toStrictEqual([true, true, true, true, true, true]);
+    expect(["build host.local", "h".repeat(200), "", ".", "é/..", "a\nb"].map((host) => validId(ticketId(host, 2 ** 53 - 1, "z".repeat(99))))).toStrictEqual([true, true, true, true, true, true]);
     expect([AGEING_MS, MUTEX_MS, RETRY_MS]).toStrictEqual([10_800_000, 10_000, 100]);
   });
 });
