@@ -10,6 +10,10 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 
 - The README plans Linux for 0.2.0: 0.1.0 is for macOS only.
 
+### Fixed
+
+- `machine-gate --help` says that a command opening with a dash, not only with `--`, comes after a literal `--`.
+
 ## [0.1.0-alpha.1] - 2026-12-26
 
 ### Added

@@ -356,7 +356,7 @@ describe("run", () => {
           `       ${fake.script} --mode show | --mode set <mode> | --mode clear`,
           `       ${fake.script} --help`,
           "Runs <command> once the machine has room for its class, heavy unless a class flag or KILN_CLASS says",
-          "otherwise, and exits with its code. A command that opens with -- comes after a literal --.",
+          "otherwise, and exits with its code. A command that opens with a dash comes after a literal --.",
           "",
         ].join("\n"),
       ],
