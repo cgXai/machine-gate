@@ -13,6 +13,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 ### Fixed
 
 - `machine-gate --help` says that a command opening with a dash, not only with `--`, comes after a literal `--`.
+- The README links `CONTRIBUTING.md` in the repository at the version's tag: the package does not ship it, so the
+  relative link broke on the registry's page and in the installed package.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

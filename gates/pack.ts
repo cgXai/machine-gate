@@ -2,9 +2,10 @@
  * The gate of the packed package's files: the unpacked tarball holds exactly the launcher, the manifest, the README,
  * the changelog, the licences and one built `dist/<x>.js` per source `src/<x>.ts` (`expectedFiles`), nothing missing
  * and nothing more, so that a source, a test, a map or a private file that would ship is refused before the package
- * is published. The workflows run it on the tarball they pack (`packCommand`, through `processIo`); its exit codes
- * follow the tools' contract: 0 when the files are exactly those, 1 when they are not or a directory cannot be read,
- * 2 for a usage error.
+ * is published; and every link of a shipped Markdown file resolves, a relative one to a shipped file and one into the
+ * repository's files at the version's tag (`linkProblems`, held by the package's tests). The workflows run it on the
+ * tarball they pack (`packCommand`, through `processIo`); its exit codes follow the tools' contract: 0 when the files
+ * are exactly those, 1 when they are not or a directory cannot be read, 2 for a usage error.
  */
 
 import { readdirSync } from "node:fs";
@@ -32,6 +33,50 @@ export function packProblems(shipped: readonly string[], sources: readonly strin
   const missing = expected.filter((file) => !shipped.includes(file)).map((file) => `missing: ${file}`);
   const more = [...shipped].sort().filter((file) => !expected.includes(file)).map((file) => `not expected: ${escaped(file, 200)}`);
   return [...missing, ...more];
+}
+
+/** An inline link's opening and target, `](target`, up to the target's first space or closing parenthesis. */
+const INLINE_LINK = /\]\([^)\s]*/gu;
+
+/** A reference definition, `[label]: target`, opening its line: a form the law does not read, so refused. */
+const REFERENCE_LINK = /^ {0,3}\[[^\]]+\]:/u;
+
+/** A target with a scheme (`https:`, `mailto:`), which points outside the package. */
+const SCHEME = /^[a-z][a-z0-9+.-]*:/iu;
+
+/**
+ * The problems of the links of the Markdown file `file`, whose text is `text`, in a package shipping `shipped`, one line
+ * each in their order: a relative target (a fragment apart) that the package does not ship, which breaks on the
+ * registry's page and in the installed package; a link into the repository `repository` (its `blob/` or `tree/`
+ * pages) that names another revision than the tag `v<version>`, which would show other files than the version's; and
+ * a reference definition, a form this law does not read. A target opening with `#` stays within the file.
+ */
+export function linkProblems(file: string, text: string, shipped: readonly string[], repository: string, version: string): readonly string[] {
+  const problems: string[] = [];
+  for (const [index, line] of text.split("\n").entries()) {
+    const at = `${file}:${String(index + 1)}`;
+    if (REFERENCE_LINK.test(line)) {
+      problems.push(`${at}: a reference link, which this check does not read; write it inline: ${escaped(line, 200)}`);
+    }
+    for (const match of line.matchAll(INLINE_LINK)) {
+      const target = match[0].slice("](".length);
+      if (target.startsWith("#")) {
+        continue;
+      }
+      if (SCHEME.test(target)) {
+        const [kind, revision] = target.startsWith(`${repository}/`) ? target.slice(repository.length + 1).split("/") : [];
+        if ((kind === "blob" || kind === "tree") && revision !== `v${version}`) {
+          problems.push(`${at}: links the repository at ${revision === undefined ? "no revision" : escaped(revision, 200)}, not at the tag v${escaped(version, 200)}: ${escaped(target, 200)}`);
+        }
+        continue;
+      }
+      const path = target.replace(/#.*$/u, "").replace(/^\.\//u, "");
+      if (!shipped.includes(path)) {
+        problems.push(`${at}: links ${escaped(target, 200)}, which the package does not ship`);
+      }
+    }
+  }
+  return problems;
 }
 
 /** Every file under `dir`, by its path from it with `/` between its parts, sorted; a link counts as a file, a directory never. */

@@ -1,16 +1,17 @@
 /**
  * The packed package's file list (`../gates/pack.ts`): exactly the launcher, the manifest, the README, the changelog,
  * the licences and one built `dist/<x>.js` per `src/<x>.ts`, nothing missing and nothing more, so that a source, a
- * test or a private file that would ship is seen before the package is published.
+ * test or a private file that would ship is seen before the package is published; and the links of the shipped
+ * Markdown files, each resolving to a shipped file or into the repository at the version's tag.
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { expectedFiles, filesUnder, packCommand, packProblems, processIo, type PackIo } from "../gates/pack.ts";
+import { expectedFiles, filesUnder, linkProblems, packCommand, packProblems, processIo, type PackIo } from "../gates/pack.ts";
 
 /** The directories the tests made, removed after each. */
 const made: string[] = [];
@@ -62,6 +63,65 @@ describe("the packed package's files", () => {
 
   it("read as a source only a whole name ending in .ts: no later line of a name, no suffix after it", () => {
     expect(expectedFiles(["notes\nrun.ts", "lock/run.ts.orig", "escaped.ts"])).toStrictEqual([...FIXED, "dist/escaped.js"].sort());
+  });
+});
+
+/** The package's manifest. */
+const MANIFEST: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+
+/** The manifest's field `key`, or undefined. */
+function field(key: string): unknown {
+  return typeof MANIFEST === "object" && MANIFEST !== null && key in MANIFEST ? Object.entries(MANIFEST).find(([name]) => name === key)?.[1] : undefined;
+}
+
+/** The repository's web address, from the manifest's `repository.url`, its `git+` and `.git` dropped. */
+function repositoryPage(): string {
+  const repository = field("repository");
+  const url: unknown = typeof repository === "object" && repository !== null ? Object.entries(repository).find(([name]) => name === "url")?.[1] : undefined;
+  return typeof url === "string" ? url.replace(/^git\+/u, "").replace(/\.git$/u, "") : "";
+}
+
+describe("the links of the shipped Markdown files", () => {
+  const REPO = "https://example.org/owner/tool";
+  const SHIPPED = ["CHANGELOG.md", "LICENSE-MIT", "README.md"];
+
+  it("pass a relative link to a shipped file, ./ or a fragment after it, a fragment alone, and an outside or tagged link", () => {
+    const text = ["[a](LICENSE-MIT) [b](./CHANGELOG.md#unreleased) [c](#usage)", "[d](https://other.org/x) [e](mailto:a@b.c)", `[f](${REPO}/blob/v1.2.3/CONTRIBUTING.md) [g](${REPO}/tree/v1.2.3/test) [h](${REPO}) [i](${REPO}/issues)`].join("\n");
+    expect(linkProblems("README.md", text, SHIPPED, REPO, "1.2.3")).toStrictEqual([]);
+  });
+
+  it("refuse a relative link to a file the package does not ship, naming the file, its line and the target", () => {
+    expect(linkProblems("README.md", "x\nSee [CONTRIBUTING.md](CONTRIBUTING.md) and [t](./test/a.ts#L1).", SHIPPED, REPO, "1.2.3")).toStrictEqual([
+      "README.md:2: links CONTRIBUTING.md, which the package does not ship",
+      "README.md:2: links ./test/a.ts#L1, which the package does not ship",
+    ]);
+  });
+
+  it("refuse a link into the repository's files at another revision than the version's tag, or at none", () => {
+    expect(linkProblems("CHANGELOG.md", `[a](${REPO}/blob/main/A.md) [b](${REPO}/tree/v1.2.2/test) [c](${REPO}/blob)`, SHIPPED, REPO, "1.2.3")).toStrictEqual([
+      `CHANGELOG.md:1: links the repository at main, not at the tag v1.2.3: ${REPO}/blob/main/A.md`,
+      `CHANGELOG.md:1: links the repository at v1.2.2, not at the tag v1.2.3: ${REPO}/tree/v1.2.2/test`,
+      `CHANGELOG.md:1: links the repository at no revision, not at the tag v1.2.3: ${REPO}/blob`,
+    ]);
+  });
+
+  it("refuse a reference definition, indented up to three spaces, which they do not read", () => {
+    expect(linkProblems("README.md", "[a]: CONTRIBUTING.md\n   [b]: x\n    [c]: code", SHIPPED, REPO, "1.2.3")).toStrictEqual([
+      "README.md:1: a reference link, which this check does not read; write it inline: [a]: CONTRIBUTING.md",
+      "README.md:2: a reference link, which this check does not read; write it inline:    [b]: x",
+    ]);
+  });
+
+  it("hold in the README and the changelog the package ships, against its files and its version's tag", () => {
+    const sources = filesUnder(fileURLToPath(new URL("../src", import.meta.url)));
+    const shipped = expectedFiles(sources);
+    const repository = repositoryPage();
+    const version = field("version");
+    expect([repository, typeof version]).toStrictEqual(["https://github.com/cgXai/machine-gate", "string"]);
+    const problems = ["README.md", "CHANGELOG.md"].flatMap((file) =>
+      linkProblems(file, readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), shipped, repository, String(version)),
+    );
+    expect(problems).toStrictEqual([]);
   });
 });
 

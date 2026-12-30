@@ -410,7 +410,7 @@ turn ahead of the queue, the priorities waiting runs are ranked by, which a `pri
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/cgXai/machine-gate/blob/v0.1.0-alpha.1/CONTRIBUTING.md), in the repository.
 
 ## License
 
