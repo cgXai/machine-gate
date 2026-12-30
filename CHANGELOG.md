@@ -27,7 +27,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 - A run whose start time `/bin/ps` cannot read is refused in a line of its own, naming `/bin/ps` and why a run
   needs it, exit 2, where it said that the lock program failed; the README documents that need under Start rules, in
   the exit codes and for a sandbox.
-- The README says that a refusal (exit 2) writes no event, where "every start, wait and end" read as every call.
+- The README says that a refusal (exit 2) writes no event of its own, where "every start, wait and end" read as
+  every call.
 - The launcher refuses a Node older than 22.18, or none on `PATH`, in a line of its own naming the Node it needs,
   where it said that the lock program failed.
 

@@ -47,8 +47,8 @@ $ machine-gate --measure ./bench.sh
 ```
 
 Every start, wait and end is one JSON line in `log.jsonl` of the state directory: the settings' `state_dir`
-(`~/.local/state/machine-gate/log.jsonl` by default), or, beside a lock `<prefix>LOCK` names, `<prefix>STATE_DIR` or the
-lock's path with `.state` added. A refusal (exit 2) is said on stderr only and writes no event of its own. Each line is
+(`~/.local/state/machine-gate` by default), or, beside a lock `<prefix>LOCK` names, `<prefix>STATE_DIR` or the lock's
+path with `.state` added. A refusal (exit 2) is said on stderr only and writes no event of its own. Each line is
 appended outside the store's mutex so that a busy store drops none; a wait's record gives each reading it could not make
 as `null`, with why under `unread` (`"unread": {"memory": "memory_pressure could not start (ENOENT)"}`); a log that
 cannot be written is said once on stderr, and the run goes on. The log grows without bound (no rotation in 0.1): remove
@@ -56,9 +56,9 @@ or rotate it yourself.
 
 ## Install
 
-macOS and Node 22.18 or later. The checks run under Node 22.18.0 and 26.15.1 (the current LTS); a Node between or
-after is promised by `engines`, not tested. The launcher is a POSIX `sh` script; it refuses an older Node with one line
-and exit 2, the command not run.
+macOS and Node 22.18 or later. The checks run under Node 22.18.0 and 26.15.1 (the current LTS); a Node between or after
+is promised by `engines`, not tested. The launcher is a POSIX `sh` script; it refuses a missing or older Node with one
+line and exit 2, the command not run.
 
 From npm:
 
@@ -386,7 +386,7 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 | 0 | `--help` or `-h`, `--version`, `--mode show`, `--mode set` or `--mode clear`, `--reserve`, done |
 | the command's own | the command ran; its code is passed through unchanged |
 | 1 | the `machine-gate` program itself failed while the command ran (a command's own 1 reads the same); or a sub-command that runs no command could not do its work: `--mode set` or `--mode clear` whose write the file system refused, `--reserve` whose write was refused or whose pid names no process or cannot be read, `--version` whose manifest cannot be read |
-| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, a Node too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |
+| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, no Node or one too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |
 | 75 | a measure was invalidated by a disturber; rerun it. The command's own code is kept in the log and on the stderr line |
 | 126, 127 | the command could not be executed, or was not found; the line quotes the system's own reason (`spawn <command> ENOENT`, `EACCES`). Found only at the start, after the wait (see What it does not do) |
 | 128 + n | a signal `n` ended the run while it waited |

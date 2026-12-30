@@ -59,6 +59,11 @@ describe("the package's metadata", () => {
     ]).toStrictEqual([[], [], true]);
   });
 
+  it("names both of the launcher's Node refusals, a missing Node and an older one, under Install and in the exit codes", () => {
+    const text = README.join(" ");
+    expect([text.includes("it refuses a missing or older Node with one line and exit 2"), README.filter((line) => line.startsWith("| 2 |") && line.includes("no Node or one too old")).length]).toStrictEqual([true, 1]);
+  });
+
   it("says under Install how a project's own install is called, by its path, by npx and from a package script", () => {
     const start = README.indexOf("## Install");
     const at = README.findIndex((line, index) => index > start && line.startsWith("In one project instead"));
@@ -69,12 +74,12 @@ describe("the package's metadata", () => {
   });
 
   it("names, where the README gives the log's path, the state directory it is in and each place that directory comes from", () => {
-    // Read whole across its wrapped lines; the store's three sources are those of run.ts's stateDir.
+    // Read whole across its wrapped lines; that the store's three sources are those of run.ts's stateDir is review.
     const start = README.findIndex((line) => line.startsWith("Every start, wait and end"));
     const end = README.findIndex((line, at) => at > start && line.trim() === "");
     expect(README.slice(start, end).join(" ").split(". ")[1]).toBe("A refusal (exit 2) is said on stderr only and writes no event of its own");
     expect(README.slice(start, end).join(" ").split(". ")[0]).toBe(
-      "Every start, wait and end is one JSON line in `log.jsonl` of the state directory: the settings' `state_dir` (`~/.local/state/machine-gate/log.jsonl` by default), or, beside a lock `<prefix>LOCK` names, `<prefix>STATE_DIR` or the lock's path with `.state` added",
+      "Every start, wait and end is one JSON line in `log.jsonl` of the state directory: the settings' `state_dir` (`~/.local/state/machine-gate` by default), or, beside a lock `<prefix>LOCK` names, `<prefix>STATE_DIR` or the lock's path with `.state` added",
     );
   });
 });
