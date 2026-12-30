@@ -55,3 +55,18 @@ export function rerunShown(words: readonly string[], script: string): string {
 export function wordShown(word: string): string {
   return escaped(word, 40);
 }
+
+/** A code span of Markdown: what a page shows as typed, entities included. */
+const CODE_SPAN = /(`[^`]*`)/u;
+
+/**
+ * `text` as Markdown prose shows it: `&`, `<` and `>` written as entities outside code spans, so that a page renders
+ * `<name>` rather than dropping it as a tag; a code span is left as written, since a page shows entities in it as
+ * typed. The README's blocks written from the code go through it.
+ */
+export function markdownProse(text: string): string {
+  return text
+    .split(CODE_SPAN)
+    .map((part, at) => (at % 2 === 1 ? part : part.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")))
+    .join("");
+}

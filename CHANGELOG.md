@@ -31,6 +31,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   every call.
 - The launcher refuses a Node older than 22.18, or none on `PATH`, in a line of its own naming the Node it needs,
   where it said that the lock program failed.
+- The README shows the `<name>` of the idle-mark refusal and of `calm_process`'s range, which a page dropped as an
+  unknown tag: the blocks it takes from the code write `<`, `>` and `&` as entities outside code spans.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

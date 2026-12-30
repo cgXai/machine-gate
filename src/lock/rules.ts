@@ -14,6 +14,7 @@
 
 import { escaped } from "../escaped.ts";
 import { running, wrongWith, type Process } from "./disturbers.ts";
+import { markdownProse } from "./words.ts";
 
 /** One rule, its line in the settings file, and the mode it chooses when it holds. */
 export type Rule = { readonly line: number; readonly mode: string } & (
@@ -34,7 +35,7 @@ export const RULE_KINDS: Readonly<Record<RuleKind, { readonly form: string; read
 
 /** The README's table of the rule kinds. */
 export function rulesTable(): string {
-  const rows = Object.values(RULE_KINDS).map((kind) => `| ${kind.form} | ${kind.holds} | ${kind.example} |`);
+  const rows = Object.values(RULE_KINDS).map((kind) => markdownProse(`| ${kind.form} | ${kind.holds} | ${kind.example} |`));
   return ["| Rule | Holds | Example |", "| --- | --- | --- |", ...rows, ""].join("\n");
 }
 

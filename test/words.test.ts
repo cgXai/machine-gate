@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rerunShown, scriptShown, shellWord, WORD_SHOWN, wordShown } from "../src/lock/words.ts";
+import { markdownProse, rerunShown, scriptShown, shellWord, WORD_SHOWN, wordShown } from "../src/lock/words.ts";
 
 describe("a command line's words in a message", () => {
   it("keeps a plain entry as it is and single-quotes any other, its own quotes written '\\''", () => {
@@ -45,6 +45,22 @@ describe("the hint that reruns a command", () => {
       `x '${"a".repeat(294)} b'`,
       "p --help",
       "x 'a\\u001bb'",
+    ]);
+  });
+});
+
+describe("markdownProse", () => {
+  it("writes <, > and & as entities outside code spans, and leaves code spans as written, since a page shows entities in them as typed", () => {
+    expect([
+      markdownProse("a mode tolerates an app (tolerate = <name>) & more"),
+      markdownProse("`<prefix>LOCK` beside <x> and `a & b` -> c"),
+      markdownProse("an unclosed ` keeps <y>"),
+      markdownProse(""),
+    ]).toStrictEqual([
+      "a mode tolerates an app (tolerate = &lt;name&gt;) &amp; more",
+      "`<prefix>LOCK` beside &lt;x&gt; and `a & b` -&gt; c",
+      "an unclosed ` keeps &lt;y&gt;",
+      "",
     ]);
   });
 });

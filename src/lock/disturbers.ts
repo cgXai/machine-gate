@@ -47,6 +47,7 @@
 import { escaped } from "../escaped.ts";
 import { idleShare, shareOf, type Idleness } from "./idle-app.ts";
 import { failureSaid, type Answer } from "./query.ts";
+import { markdownProse } from "./words.ts";
 
 /** How often a measure's run reads the processes, in ms. */
 export const SHARED_POLL_MS = 2000;
@@ -169,9 +170,9 @@ export function nameRange(): string {
     .join("; nor ")}`;
 }
 
-/** The README's list of the disturbers file's refusals: one line per reason of `NAME_REFUSALS`, in its order. */
+/** The README's list of the disturbers file's refusals: one line per reason of `NAME_REFUSALS`, in its order, as prose (`markdownProse`). */
 export function refusalsList(): string {
-  return [...NAME_REFUSALS.map((refusal) => `- ${refusal.why};`), ""].join("\n");
+  return [...NAME_REFUSALS.map((refusal) => `- ${markdownProse(refusal.why)};`), ""].join("\n");
 }
 
 /**

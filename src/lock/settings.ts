@@ -33,6 +33,7 @@ import { PRIORITY_RANGE, priorityOf } from "./policy-files.ts";
 import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING } from "./readings.ts";
 import { hundredthsOf, milliseconds, percent, wholeAndFraction } from "./quantities.ts";
 import { ruleOf, type Rule } from "./rules.ts";
+import { markdownProse } from "./words.ts";
 
 /** The prefix of the environment variables when the settings name none. */
 export const DEFAULT_PREFIX = "MACHINE_GATE_";
@@ -378,13 +379,13 @@ function settingsFrom(set: Texts, modes: ReadonlyMap<string, Mode> = new Map(), 
 
 /** The README's table of the keys: each key's type, default, range, example, and whether a mode may set it. */
 export function schemaTable(): string {
-  const rows = Object.entries(KEYS).map(([key, entry]) => `| \`${key}\` | ${KINDS[entry.kind].type} | ${entry.fallback === undefined ? "none" : `\`${entry.fallback}\``} | ${KINDS[entry.kind].range} | \`${entry.example}\` | ${entry.modal ? "yes" : "no"} | ${entry.basis} |`);
+  const rows = Object.entries(KEYS).map(([key, entry]) => markdownProse(`| \`${key}\` | ${KINDS[entry.kind].type} | ${entry.fallback === undefined ? "none" : `\`${entry.fallback}\``} | ${KINDS[entry.kind].range} | \`${entry.example}\` | ${entry.modal ? "yes" : "no"} | ${entry.basis} |`));
   return ["| Key | Type | Default | Range | Example | In a mode | Basis |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows, ""].join("\n");
 }
 
 /** The README's table of the variables: each by its name after the prefix, with what it sets. */
 export function variablesTable(): string {
-  const rows = VARIABLES.map((name) => `| \`<prefix>${name}\` | ${VARIABLE_DOCS[name]} |`);
+  const rows = VARIABLES.map((name) => markdownProse(`| \`<prefix>${name}\` | ${VARIABLE_DOCS[name]} |`));
   return ["| Variable | What it sets |", "| --- | --- |", ...rows, ""].join("\n");
 }
 

@@ -163,7 +163,7 @@ lines starting with `#` are left out, and a line holding any of these refuses th
 - a process the guard itself starts at each reading;
 - a process the lock itself runs while a measure waits (its Node, a reservation's keeper);
 - a blank then #, which starts no comment after a name;
-- an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>);
+- an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = &lt;name&gt;);
 - given twice;
 <!-- disturbers-refusals:end -->
 
@@ -261,7 +261,7 @@ twice.
 | `light_slots` | whole number | `2` | a count of light slots from 1 to 8 | `3` | yes | our choice: two short checks beside one heavy run |
 | `light_slots_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/light-slots` | no | none: no file |
 | `disturbers_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/machine-gate/disturbers` | no | none: no disturbers |
-| `calm_process` | text | none | a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>) | `Backup Agent` | no | none: no calm process |
+| `calm_process` | text | none | a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = &lt;name&gt;) | `Backup Agent` | no | none: no calm process |
 | `tolerate` | names | none | a list of process names, separated by commas, each given once, each as a process is (calm_process) | `Media Player, Chat` | yes | none: no app tolerated |
 | `priorities_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/acme-gate/priorities.json` | no | none: every run of the same priority |
 | `urgent_floor` | whole number | none | a whole number from 0 to 100: digits only, no sign, point, exponent or leading zero | `70` | no | none: light runs by arrival alone |
