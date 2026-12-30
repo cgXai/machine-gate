@@ -26,7 +26,7 @@ describe("pnpm's settings", () => {
       "onlyBuiltDependencies: []",
       "overrides:",
       '  "typed-rest-client>qs": 6.17.2',
-      '  "@stryker-mutator/core>minimatch": 11.0.22',
+      '  "@stryker-mutator/core>minimatch": 11.0.30',
     ]);
   });
 });

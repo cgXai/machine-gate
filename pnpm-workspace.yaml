@@ -10,4 +10,4 @@ onlyBuiltDependencies: []
 # at a release past its advisories; held by a full mutation run giving the same result as without them.
 overrides:
   "typed-rest-client>qs": 6.17.2
-  "@stryker-mutator/core>minimatch": 11.0.22
+  "@stryker-mutator/core>minimatch": 11.0.30
