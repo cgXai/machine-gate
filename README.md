@@ -46,10 +46,12 @@ $ machine-gate --light eslint src
 $ machine-gate --measure ./bench.sh
 ```
 
-Every start, wait and end is one JSON line in `~/.local/state/machine-gate/log.jsonl`, appended outside the store's
-mutex so that a busy store drops none; a wait's record gives each reading it could not make as `null`, with why under
-`unread` (`"unread": {"memory": "memory_pressure could not start (ENOENT)"}`); a log that cannot be written is said once on stderr, and the run goes on. The
-log grows without bound (no rotation in 0.1): remove or rotate it yourself.
+Every start, wait and end is one JSON line in `log.jsonl` of the state directory: the settings' `state_dir`
+(`~/.local/state/machine-gate/log.jsonl` by default), or, beside a lock `<prefix>LOCK` names, `<prefix>STATE_DIR` or the
+lock's path with `.state` added. It is appended outside the store's mutex so that a busy store drops none; a wait's
+record gives each reading it could not make as `null`, with why under `unread` (`"unread": {"memory": "memory_pressure
+could not start (ENOENT)"}`); a log that cannot be written is said once on stderr, and the run goes on. The log grows
+without bound (no rotation in 0.1): remove or rotate it yourself.
 
 ## Install
 

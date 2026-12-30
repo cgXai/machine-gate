@@ -58,4 +58,13 @@ describe("the package's metadata", () => {
       linux.some((text) => text.includes("planned for 0.2.0")),
     ]).toStrictEqual([[], [], true]);
   });
+
+  it("names, where the README gives the log's path, the state directory it is in and each place that directory comes from", () => {
+    // Read whole across its wrapped lines; the store's three sources are those of run.ts's stateDir.
+    const start = README.findIndex((line) => line.startsWith("Every start, wait and end"));
+    const end = README.findIndex((line, at) => at > start && line.trim() === "");
+    expect(README.slice(start, end).join(" ").split(". ")[0]).toBe(
+      "Every start, wait and end is one JSON line in `log.jsonl` of the state directory: the settings' `state_dir` (`~/.local/state/machine-gate/log.jsonl` by default), or, beside a lock `<prefix>LOCK` names, `<prefix>STATE_DIR` or the lock's path with `.state` added",
+    );
+  });
 });

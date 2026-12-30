@@ -109,6 +109,9 @@ describe("the real entry", () => {
     writeFileSync(settings, `lock = ${join(at, "lock")}\nstate_dir = ${join(at, "state")}\nmemory_floor = 0\nload_ceiling = off\ndisk_floor = 0\npoll = 0.1\n`);
     const ran = spawnSync("/bin/sh", [LAUNCHER, "--light", "/bin/echo", "hi"], { env: { ...envAt(at), MACHINE_GATE_SETTINGS: settings }, encoding: "utf8" });
     expect([ran.status, ran.stdout, ran.stderr, readdirSync(at).filter((name) => name.startsWith("lock")), existsSync(join(at, "state"))]).toStrictEqual([0, "hi\n", "", [], true]);
+    // The log is in the settings' state_dir, as the README says: the run's start and its end, exit 0.
+    const events: unknown[] = readFileSync(join(at, "state", "log.jsonl"), "utf8").trim().split("\n").map((line): unknown => JSON.parse(line));
+    expect(events).toMatchObject([{ event: "started", runClass: "light" }, { event: "ended", code: 0 }]);
   });
 
   it("builds its entry as the package ships it and runs the result: the built bin.js prints the usage", () => {
