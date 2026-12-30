@@ -17,6 +17,9 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   relative link broke on the registry's page and in the installed package.
 - The README gives the log's path as `log.jsonl` of the state directory, `state_dir` or the store beside a lock
   `<prefix>LOCK` names, not as the default path alone.
+- A run whose start time `/bin/ps` cannot read is refused in a line of its own, naming `/bin/ps` and why a run
+  needs it, exit 2, where it said that the lock program failed; the README documents that need under Start rules, in
+  the exit codes and for a sandbox.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

@@ -129,6 +129,15 @@ refused (exit 2), and so is `--help` among other words; a command that itself op
 
 ## Start rules
 
+Before it waits, a run reads its own start time with `/bin/ps -o lstart= -p <pid>`, by that absolute path: its place
+names its pid and that start time, so that a pid the system reuses after a crash never passes for it. Where `/bin/ps`
+cannot run (a sandbox that forbids it, a process limit) or lists no process of that pid, the run is refused, exit 2,
+the command not run, in one line:
+
+```text
+error: machine-gate: /bin/ps cannot read this run's start time (pid <pid>): <why>; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run (see: machine-gate --help)
+```
+
 A run starts only when free memory, load and free disk are within their bounds, read again at every poll (every 5
 seconds by default), on macOS by `/usr/bin/memory_pressure` (its free percentage), `/usr/sbin/sysctl -n vm.loadavg`
 (the 1-minute load) and `/bin/df -k /`, each by that absolute path under the C locale, never a program of your `PATH`
@@ -174,7 +183,8 @@ defaults; a file `MACHINE_GATE_SETTINGS` names that does not exist is refused, e
 runs on the defaults, out of the lock the others share. A path is absolute, under `~/`, or relative to the settings file's directory.
 `~/`, and every default path under it, is the home directory the system's user database gives, not `$HOME`, so that
 a run cannot leave the lock the others share by changing `HOME`. To try it in a sandbox, name a settings file with
-`MACHINE_GATE_SETTINGS` and give `lock`, `state_dir` and every other path in it as absolute paths in the sandbox.
+`MACHINE_GATE_SETTINGS` and give `lock`, `state_dir` and every other path in it as absolute paths in the sandbox,
+and let the sandbox run `/bin/ps`, which every run needs (see Start rules).
 
 The run classes are mechanism, fixed. What is yours is in the file: the bounds, the slots, the disturbers, the modes and
 the rules that choose them, and the names: `prefix` sets the prefix of every variable below, and `name` the word every
@@ -371,7 +381,7 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 | 0 | `--help`, `--mode show`, `--mode set` or `--mode clear`, `--reserve`, done |
 | the command's own | the command ran; its code is passed through unchanged |
 | 1 | the `machine-gate` program itself failed while the command ran (a command's own 1 reads the same); or a sub-command that runs no command could not do its work: `--mode set` or `--mode clear` whose write the file system refused, `--reserve` whose write was refused or whose pid names no process or cannot be read |
-| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, a Node too old, a system other than macOS, a program that cannot load, a nested call, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |
+| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, a Node too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |
 | 75 | a measure was invalidated by a disturber; rerun it. The command's own code is kept in the log and on the stderr line |
 | 126, 127 | the command could not be executed, or was not found; the line quotes the system's own reason (`spawn <command> ENOENT`, `EACCES`). Found only at the start, after the wait (see What it does not do) |
 | 128 + n | a signal `n` ended the run while it waited |

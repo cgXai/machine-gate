@@ -192,7 +192,11 @@ describe("the entry's main", () => {
   it("ends a failure before the command starts with one line under the settings' name, exit 2, and the default name when they cannot be read", async () => {
     const fake = machine();
     const unread = processOf(fake, ["--heavy", "make"], { identify: () => ({ kind: "unread", why: "ps\nfailed" }) });
-    expect([await main(unread.proc, POLICY), unread.seen.stderr.written]).toStrictEqual([2, [`error: kiln-gate: the lock program failed: cannot read this process's start time (pid ${String(fake.io.pid)}): ps\\u000afailed; the command was not run\n`]]);
+    // A /bin/ps that cannot read the run's start time is a refusal of its own, its cause escaped, not the lock's failure.
+    expect([await main(unread.proc, POLICY), unread.seen.stderr.written]).toStrictEqual([
+      2,
+      [`error: kiln-gate: /bin/ps cannot read this run's start time (pid ${String(fake.io.pid)}): ps\\u000afailed; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run (see: kiln-gate.sh --help)\n`],
+    ]);
     const throwing: Policy = {
       ...POLICY,
       wire: () => {
