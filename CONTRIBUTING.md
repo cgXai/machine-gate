@@ -8,10 +8,12 @@ No support promise: it is shared as it is, to be adapted freely; issues and pull
 Install with `pnpm install --frozen-lockfile` (pnpm as `packageManager` names it, Node as `.node-version` names it),
 then run every check with `pnpm check` (types, lint, tests at 100% coverage) and the mutation tests with
 `pnpm mutants`: every mutant killed by the tests or refused by the compiler, any other listed with its reason in
-`mutants-equivalent.txt`, a mutant that timed out counted apart. It runs two workers (`concurrency` in
-`stryker.config.json`): the TypeScript checker adds about 550 MB per worker, so six can exhaust a machine's memory
-(measured at two workers on 2026-12-25: 37 min and a peak of 2.5 GB for the whole run; the slowdown against a run
-without the checker at equal workers is not measured). Each development dependency, and why it is there:
+`mutants-equivalent.txt`, a mutant that timed out counted apart. It runs four workers (`concurrency` in
+`stryker.config.json`): with the TypeScript checker, Stryker gives the checkers half of them and the test runners the
+other half, then the checkers' share to the runners once every mutant is checked, so two or three workers test one
+mutant at a time and four test two, then four. The checker adds about 550 MB per checker process (measured at two
+workers on 2026-12-25: 37 min and a peak of 2.5 GB for the whole run; four workers are not measured yet; the slowdown
+against a run without the checker at equal workers is not measured). Each development dependency, and why it is there:
 
 - `typescript`: the types, checked by `pnpm typecheck` and built by `pnpm build`;
 - `@types/node`: Node's types, at the floor `engines` names;

@@ -33,6 +33,15 @@ describe("the mutation run's pool", () => {
     // Vitest's own default pool is forks; Stryker's runner defaults to threads, where a stubbed TZ moves no clock.
     expect([pool, config.test?.pool ?? "forks"]).toStrictEqual(["forks", "forks"]);
   });
+
+  it("runs four workers, so that two test runners work while the mutants are checked and four after: the tree", () => {
+    const stryker: unknown = JSON.parse(readFileSync(join(ROOT, "stryker.config.json"), "utf8"));
+    const workers = typeof stryker === "object" && stryker !== null && "concurrency" in stryker ? stryker.concurrency : "one per core, the default";
+    // With a checker, Stryker gives the checkers half the workers rounded up and the test runners half rounded down, then
+    // hands the checkers' share to the runners once every mutant is checked: two workers make one runner, and so do three.
+    // Four make two runners, then four, on the three cores of the hosted macOS runner (the owner's choice, 2026-12-30).
+    expect(workers).toBe(4);
+  });
 });
 
 describe("the disable comments", () => {

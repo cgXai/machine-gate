@@ -3,7 +3,7 @@
   "testRunner": "vitest",
   "checkers": ["typescript"],
   "tsconfigFile": "tsconfig.json",
-  "concurrency": 2,
+  "concurrency": 4,
   "vitest": {
     "configFile": "vitest.config.ts",
     "pool": "forks"
