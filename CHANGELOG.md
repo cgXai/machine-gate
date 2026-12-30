@@ -8,8 +8,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 
 ### Added
 
-- `machine-gate --version`, which prints the package's version whatever the settings hold, and `-h` as `--help`;
-  either among other words is refused, exit 2.
+- `machine-gate --version`, which prints the package's version whatever the settings hold (a manifest it cannot read
+  said in one line, exit 1), and `-h` as `--help`; either among other words is refused, exit 2.
 
 ### Changed
 

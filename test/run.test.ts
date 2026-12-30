@@ -386,6 +386,20 @@ describe("run", () => {
     const refusedSettings = machine();
     refusedSettings.env["KILN_POLL"] = "soon";
     expect([await runs(refusedSettings, ["--version"]), refusedSettings.out, refusedSettings.err]).toStrictEqual([0, ["9.8.7-fake.1\n"], []]);
+    // A manifest's version is the package's text: printed escaped and bounded, so that it can neither drive the
+    // terminal nor forge a second line.
+    const forged = machine();
+    expect([await run([forged.script, "--version"], { ...forged.io, version: () => "1.0.0\n\u001b[2Jx" }), forged.out]).toStrictEqual([0, ["1.0.0\\u000a\\u001b[2Jx\n"]]);
+    // A manifest it cannot read: the work failed, said in one line of its own under the package's name, exit 1.
+    const unread = machine();
+    const thrown = (): string => {
+      throw new Error("ENOENT: no such file, open '/p/package.json\u001b'");
+    };
+    expect([await run([unread.script, "--version"], { ...unread.io, version: thrown }), unread.out, unread.err]).toStrictEqual([
+      1,
+      [],
+      ["error: machine-gate: cannot read its version: ENOENT: no such file, open '/p/package.json\\u001b'"],
+    ]);
     for (const args of [["--version", "x"], ["--light", "--version"]]) {
       const more = machine();
       expect([args, await runs(more, args), more.out, more.err, more.commands]).toStrictEqual([args, 2, [], [`error: kiln-gate: --version takes no other word (see: ${more.script} --help)`], []]);

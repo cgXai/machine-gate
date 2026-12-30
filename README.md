@@ -384,7 +384,7 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 |---|---|
 | 0 | `--help` or `-h`, `--version`, `--mode show`, `--mode set` or `--mode clear`, `--reserve`, done |
 | the command's own | the command ran; its code is passed through unchanged |
-| 1 | the `machine-gate` program itself failed while the command ran (a command's own 1 reads the same); or a sub-command that runs no command could not do its work: `--mode set` or `--mode clear` whose write the file system refused, `--reserve` whose write was refused or whose pid names no process or cannot be read |
+| 1 | the `machine-gate` program itself failed while the command ran (a command's own 1 reads the same); or a sub-command that runs no command could not do its work: `--mode set` or `--mode clear` whose write the file system refused, `--reserve` whose write was refused or whose pid names no process or cannot be read, `--version` whose manifest cannot be read |
 | 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, a Node too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |
 | 75 | a measure was invalidated by a disturber; rerun it. The command's own code is kept in the log and on the stderr line |
 | 126, 127 | the command could not be executed, or was not found; the line quotes the system's own reason (`spawn <command> ENOENT`, `EACCES`). Found only at the start, after the wait (see What it does not do) |

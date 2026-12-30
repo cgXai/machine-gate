@@ -820,17 +820,26 @@ function alarm(): { readonly wake: Wake; readonly ring: () => void } {
 /**
  * Runs `args` (the script's name, then its arguments), with the policy `hooks` give, under the settings
  * file `settingsFile` names, the entry's (`loadSettings`: the variable `SETTINGS_VARIABLE` first); its exit code.
- * `--version` alone prints the package's version (`RunIo.version`) before any setting is read, so that it answers
- * whatever the settings hold; `-h` is `--help`.
- * @throws {Error} what the file system throws setting up or leaving the store and the places, and what reading the
- * version throws (an entry turns either into one line and exit 2, or 1 once the command ran).
+ * `--version` alone prints the package's version (`RunIo.version`), escaped, before any setting is read, so that it
+ * answers whatever the settings hold, or says in one line that it cannot read it, exit 1; `-h` is `--help`.
+ * @throws {Error} what the file system throws setting up or leaving the store and the places (an entry turns it into
+ * one line and exit 2, or 1 once the command ran).
  */
 export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INERT_HOOKS, settingsFile?: string): Promise<number> {
   const [entry = KEYS.name.fallback, ...words] = args;
   // Every hint names the entry as one shell word, escaped (`scriptShown`); the keep hook takes it as it was run.
   const script = scriptShown(entry);
   if (words.length === 1 && words[0] === "--version") {
-    io.out(`${io.version()}\n`);
+    // The manifest's text, escaped and bounded as any text the tool did not write; a manifest it cannot read is work
+    // that failed, said under the package's own name, since no setting is read for it.
+    let version: string;
+    try {
+      version = io.version();
+    } catch (error: unknown) {
+      io.err(`error: ${KEYS.name.fallback}: cannot read its version: ${escaped(wordsOf(error), 300)}\n`);
+      return 1;
+    }
+    io.out(`${escaped(version, 80)}\n`);
     return 0;
   }
   // `-h` alone is `--help`; among other words the parser refuses it under its own name.
