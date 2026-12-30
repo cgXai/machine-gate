@@ -1316,7 +1316,8 @@ describe("run", () => {
     fake.env["KILN_HELD"] = `${fake.lock} 44`;
     expect(await runs(fake, ["x"])).toBe(2);
     expect(fake.err).toStrictEqual(["error: kiln-gate: already inside a held lock (pid 44); run the command itself (see: x)"]);
-    expect(fake.commands).toStrictEqual([]);
+    // A refusal writes no event of its own, as the README says: only what the call found on its way, the orphan.
+    expect([fake.commands, events(fake)]).toStrictEqual([[], ["orphaned child of a crashed supervisor"]]);
     // Its command gone too, the place is stale: the call reaps it and runs.
     fake.started.delete(45);
     fake.err.length = 0;
@@ -1560,7 +1561,7 @@ describe("run, the classes", () => {
         make === "open"
           ? `error: kiln-gate: the waiting room cannot be used: ${room} is writable by others; the command was not run (see: ${fake.script} --help)`
           : `error: kiln-gate: ${room} is no directory the lock made: left alone, since the lock removes only what it made; the command was not run (see: ${fake.script} --help)`;
-      expect([make, await runs(fake, ["--measure", "x"]), fake.err.filter((line) => line.startsWith("error:")), existsSync(join(room, "100"))]).toStrictEqual([make, 2, [refusal], false]);
+      expect([make, await runs(fake, ["--measure", "x"]), fake.err.filter((line) => line.startsWith("error:")), existsSync(join(room, "100")), events(fake)]).toStrictEqual([make, 2, [refusal], false, []]);
       // Nothing held after it: the lock's place is free.
       expect([make, existsSync(fake.lock)]).toStrictEqual([make, false]);
     }

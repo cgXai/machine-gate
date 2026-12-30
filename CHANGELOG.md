@@ -22,6 +22,7 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 - A run whose start time `/bin/ps` cannot read is refused in a line of its own, naming `/bin/ps` and why a run
   needs it, exit 2, where it said that the lock program failed; the README documents that need under Start rules, in
   the exit codes and for a sandbox.
+- The README says that a refusal (exit 2) writes no event, where "every start, wait and end" read as every call.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

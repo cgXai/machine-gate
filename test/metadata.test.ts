@@ -72,6 +72,7 @@ describe("the package's metadata", () => {
     // Read whole across its wrapped lines; the store's three sources are those of run.ts's stateDir.
     const start = README.findIndex((line) => line.startsWith("Every start, wait and end"));
     const end = README.findIndex((line, at) => at > start && line.trim() === "");
+    expect(README.slice(start, end).join(" ").split(". ")[1]).toBe("A refusal (exit 2) is said on stderr only and writes no event of its own");
     expect(README.slice(start, end).join(" ").split(". ")[0]).toBe(
       "Every start, wait and end is one JSON line in `log.jsonl` of the state directory: the settings' `state_dir` (`~/.local/state/machine-gate/log.jsonl` by default), or, beside a lock `<prefix>LOCK` names, `<prefix>STATE_DIR` or the lock's path with `.state` added",
     );
