@@ -1,6 +1,6 @@
 # machine-gate
 
-> **Pre-alpha (0.1.0-alpha.1): not for production.** macOS only; Linux is planned for 0.1.0.
+> **Pre-alpha (0.1.0-alpha.1): not for production.** macOS only; Linux is planned for 0.2.0.
 > Expect breaking changes before 0.1.0.
 > What is not done yet is listed under [Known limits](#known-limits).
 
@@ -76,10 +76,10 @@ cd machine-gate
 
 ## Known limits
 
-What this pre-alpha does not do yet, each planned for 0.1.0:
+What this pre-alpha does not do yet, each planned for 0.1.0 unless it says otherwise:
 
-- **macOS only.** Linux readers are planned: memory, load and disk, and the largest pid a process can have (macOS's
-  99999, `PID_MOST`; Linux's, below `pid_max`, at most 4194303).
+- **macOS only.** Linux readers are planned for 0.2.0: memory, load and disk, and the largest pid a process can have
+  (macOS's 99999, `PID_MOST`; Linux's, below `pid_max`, at most 4194303).
 - **Waiting runs keep polling during a measure.** While a measure holds the machine, every waiting run still reads the
   machine and lists its processes at each poll (5 seconds by default): about 1.2% of one core for ten waiting runs,
   measured on 2026-12-25 on macOS. They are to go quiet while a measure waits or runs.

@@ -32,11 +32,30 @@ describe("the package's metadata", () => {
     expect([version, README.slice(2, 5), README.filter((line) => line.startsWith("## Status") || line === "## Known limits")]).toStrictEqual([
       "0.1.0-alpha.1",
       [
-        `> **Pre-alpha (${String(version)}): not for production.** macOS only; Linux is planned for 0.1.0.`,
+        `> **Pre-alpha (${String(version)}): not for production.** macOS only; Linux is planned for 0.2.0.`,
         "> Expect breaking changes before 0.1.0.",
         "> What is not done yet is listed under [Known limits](#known-limits).",
       ],
       ["## Known limits"],
     ]);
+  });
+
+  it("plans Linux for 0.2.0, never for 0.1.0, in every sentence of the README that names it (the owner's choice, 2026-12-30)", () => {
+    // A paragraph is a run of lines up to a blank line, the next list item or the next quoted line, so that a sentence
+    // wrapped across lines is read whole; it is cut into sentences at a full stop (bold markers kept) and a space. A
+    // sentence naming Linux and a plan names 0.2.0, and none names Linux with 0.1.0.
+    const paragraphs: string[][] = [[]];
+    for (const line of README) {
+      if (line.trim() === "" || /^\s*(?:[-*>]|\d+\.) /u.test(line)) paragraphs.push([]);
+      if (line.trim() !== "") paragraphs.at(-1)?.push(line.trim());
+    }
+    const linux = paragraphs
+      .flatMap((lines) => lines.join(" ").split(/(?<=\.\**) +/u))
+      .filter((text) => text.includes("Linux"));
+    expect([
+      linux.filter((text) => text.includes("0.1.0")),
+      linux.filter((text) => text.includes("planned") && !text.includes("0.2.0")),
+      linux.some((text) => text.includes("planned for 0.2.0")),
+    ]).toStrictEqual([[], [], true]);
   });
 });
