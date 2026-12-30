@@ -88,18 +88,18 @@ describe.each(SHELLS)("the launcher under %s", (shell) => {
     expect(launch(shell, called, ["x"], `${bin}:/usr/bin:/bin`)).toStrictEqual({ code: 0, out: `arg:${root}/dist/cli/bin.js\narg:${called}\narg:x\n`, err: "" });
   });
 
-  it("refuses a Node older than 22.18, at the edge and below, with one line and exit 2, the command not run", () => {
+  it("refuses a Node older than 22.18, at the edge and below, with a line of its own, not the lock's failure, and exit 2, the command not run", () => {
     for (const version of ["v22.17.9", "v21.99.0", "garbled"]) {
       const { launcher, bin } = packageWith(true, version);
       expect([version, launch(shell, launcher, ["x"], `${bin}:/usr/bin:/bin`)]).toStrictEqual([
         version,
-        { code: 2, out: "", err: `error: machine-gate: the lock program failed: node ${version} is older than 22.18; the command was not run\n` },
+        { code: 2, out: "", err: `error: machine-gate: node ${version} is older than 22.18, the oldest it runs on; the command was not run\n` },
       ]);
     }
   });
 
-  it("refuses with no Node on the path, one line and exit 2, the command not run", () => {
+  it("refuses with no Node on the path, with a line of its own naming the Node it needs, and exit 2, the command not run", () => {
     const { launcher } = packageWith(true, "v22.18.0");
-    expect(launch(shell, launcher, ["x"], "/usr/bin:/bin")).toStrictEqual({ code: 2, out: "", err: "error: machine-gate: the lock program failed: no node on PATH; the command was not run\n" });
+    expect(launch(shell, launcher, ["x"], "/usr/bin:/bin")).toStrictEqual({ code: 2, out: "", err: "error: machine-gate: no node on PATH, and it needs Node 22.18 or later; the command was not run\n" });
   });
 });
