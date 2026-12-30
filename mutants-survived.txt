@@ -19,4 +19,4 @@ src/lock/places.ts:224:44 Survived BooleanLiteral
 src/lock/places.ts:86:12 Survived EqualityOperator
 #
 # Order that depends on the file system: every caller sorts the files again.
-gates/pack.ts:50:10 Survived MethodExpression
+gates/pack.ts:95:10 Survived MethodExpression
