@@ -66,6 +66,9 @@ npm install --global machine-gate
 machine-gate --light echo hello
 ```
 
+In one project instead, `npm install --save-dev machine-gate` puts the command at `node_modules/.bin/machine-gate`, the
+one `npx machine-gate` and a package script's `machine-gate` run.
+
 From a clone (Node runs the TypeScript sources directly, and the tool has no dependencies):
 
 ```sh

@@ -59,6 +59,15 @@ describe("the package's metadata", () => {
     ]).toStrictEqual([[], [], true]);
   });
 
+  it("says under Install how a project's own install is called, by its path, by npx and from a package script", () => {
+    const start = README.indexOf("## Install");
+    const at = README.findIndex((line, index) => index > start && line.startsWith("In one project instead"));
+    expect(README.slice(at, at + 2)).toStrictEqual([
+      "In one project instead, `npm install --save-dev machine-gate` puts the command at `node_modules/.bin/machine-gate`, the",
+      "one `npx machine-gate` and a package script's `machine-gate` run.",
+    ]);
+  });
+
   it("names, where the README gives the log's path, the state directory it is in and each place that directory comes from", () => {
     // Read whole across its wrapped lines; the store's three sources are those of run.ts's stateDir.
     const start = README.findIndex((line) => line.startsWith("Every start, wait and end"));

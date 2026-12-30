@@ -9,6 +9,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 ### Changed
 
 - The README plans Linux for 0.2.0: 0.1.0 is for macOS only.
+- The README says how a project's own install is called: `node_modules/.bin/machine-gate`, through `npx` or a
+  package script.
 
 ### Fixed
 
