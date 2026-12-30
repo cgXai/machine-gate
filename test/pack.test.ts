@@ -83,32 +83,54 @@ function repositoryPage(): string {
 
 describe("the links of the shipped Markdown files", () => {
   const REPO = "https://github.com/Owner/tool";
-  const SHIPPED = ["CHANGELOG.md", "LICENSE-MIT", "README.md"];
+  const SHIPPED = ["CHANGELOG.md", "LICENSE-MIT", "README.md", "docs/guide.md"];
   /** The problems of `lines`, one case a line, in a README of the package above at version 1.2.3. */
-  const problems = (lines: readonly string[]): readonly string[] => linkProblems("README.md", lines.join("\n"), SHIPPED, REPO, "1.2.3");
+  const problems = (lines: readonly string[], file = "README.md"): readonly string[] => linkProblems(file, lines.join("\n"), SHIPPED, REPO, "1.2.3");
+  /** A refusal of a form the law does not read, as it says it. */
+  const unread = (line: number, form: string, shown: string): string => `README.md:${String(line)}: ${form}, which this check does not read: ${shown}`;
+  /** A refusal of a repository link at `revision`, quoted, or at none. */
+  const at = (line: number, revision: string | undefined, target: string): string =>
+    `README.md:${String(line)}: links the repository at ${revision === undefined ? "no revision" : `'${revision}'`}, not at the tag 'v1.2.3': ${target}`;
 
-  it("pass a shipped relative link, a fragment, an outside link, and a link into the repository's files at the tag in every spelling", () => {
+  it("pass a shipped relative link, a fragment, an outside link, a link into the repository's files at the tag in every spelling, and its pages without files", () => {
     expect(
       problems([
-        "[a](LICENSE-MIT) [b](./CHANGELOG.md#unreleased) [c](#usage) [d](docs/../README.md) [e](README.md \"a title\")",
-        "[f](https://other.org/x) [g](mailto:a@b.c) [h](https://other.org/Owner/tool/blob/main/x) [i](https://github.com/other/tool/blob/main/x)",
-        `[j](${REPO}/blob/v1.2.3/CONTRIBUTING.md) [k](http://www.GitHub.com/owner/TOOL.git/tree/v1.2.3/test/) [l](https://raw.githubusercontent.com/owner/tool/v1.2.3/README.md)`,
-        `[m](${REPO}) [n](${REPO}/issues) [o](https://github.com:443/owner/tool/blob/v1.2.3/x)`,
-        `Bare, as a page turns it into a link: ${REPO}/blob/v1.2.3/x. Cloned: git clone ${REPO}.git`,
+        '[a](LICENSE-MIT) [b](./CHANGELOG.md#unreleased) [c](#usage) [d](docs/../README.md) [e](README.md "a title") ![f](LICENSE-MIT)',
+        "[g](https://other.org/x) [h](mailto:a@b.c) [i](https://other.org/Owner/tool/blob/main/x) [j](https://github.com/other/tool/blob/main/x)",
+        `[k](${REPO}/blob/v1.2.3/CONTRIBUTING.md) [l](http://www.GitHub.com/owner/TOOL.git/tree/v1.2.3/test/) [m](https://raw.githubusercontent.com/owner/tool/v1.2.3/README.md)`,
+        `[n](${REPO}) [o](${REPO}/issues) [p](https://github.com:443/owner/tool/blob/v1.2.3/x) [q](${REPO}/releases/tag/v1.2.3) [r](${REPO}/blob/refs/tags/v1.2.3/x)`,
+        `[s](https://github.dev/owner/tool/blob/v1.2.3/x) [t](${REPO}/blob/v1.2.3/a(b)/x) [u](`,
+        "LICENSE-MIT)",
+        `Bare, as a page turns it into a link: ${REPO}/blob/v1.2.3/x. Cloned: git clone ${REPO}.git, and (www.github.com/owner/tool/tree/v1.2.3).`,
+        "In code a page renders no link: `[v](CONTRIBUTING.md)`, `<a href=x>`, ``a ` <b>``, `${REPO}/blob/main/x`; and a < b. <!-- a comment's marks -->",
+        "```sh",
+        `curl ${REPO}/raw/main/x # [x](CONTRIBUTING.md) <b>`,
+        "```",
+        "````md",
+        "~~~",
+        "```",
+        "```` not a close",
+        "[y](CONTRIBUTING.md) <i>",
+        "  ````",
       ]),
     ).toStrictEqual([]);
+    expect(problems(["[a](guide.md) [b](../README.md)"], "docs/guide.md")).toStrictEqual([]);
   });
 
   it("refuse a relative link to a file the package does not ship, naming the file, its line and the target", () => {
-    expect(problems(["x", "See [CONTRIBUTING.md](CONTRIBUTING.md) and [t](./test/a.ts#L1).", "[u](../README.md) [v](/README.md)"])).toStrictEqual([
+    expect(problems(["x", "See [CONTRIBUTING.md](CONTRIBUTING.md) and [t](./test/a.ts#L1).", "[u](../README.md) [v](/README.md) [w](README.md/)", "<!-- [x](docs/a.md) -->, read though a page hides it; \\`[y](docs/b.md)`", "```a`b is no fence, so [z](docs/c.md) is read"])).toStrictEqual([
       "README.md:2: links CONTRIBUTING.md, which the package does not ship",
       "README.md:2: links ./test/a.ts#L1, which the package does not ship",
       "README.md:3: links ../README.md, which the package does not ship",
       "README.md:3: links /README.md, which the package does not ship",
+      "README.md:3: links README.md/, which the package does not ship",
+      "README.md:4: links docs/a.md, which the package does not ship",
+      "README.md:4: links docs/b.md, which the package does not ship",
+      "README.md:5: links docs/c.md, which the package does not ship",
     ]);
   });
 
-  it("refuse a link into the repository's files at another revision than the version's tag, or at none, in every spelling", () => {
+  it("refuse a link or a bare URL into the repository's files at another revision than the version's tag, or at none, in every spelling", () => {
     expect(
       problems([
         `[a](${REPO}/blob/main/A.md)`,
@@ -121,53 +143,76 @@ describe("the links of the shipped Markdown files", () => {
         `See ${REPO}/blob/main/y.`,
         `[h](${REPO}/Blob/V1.2.3/x)`,
         "[i](https://raw.githubusercontent.com/owner/tool/)",
+        "_https://github.com/owner/tool/blob/main/x_",
+        "www.github.com/owner/tool/blob/main/x",
+        "[j](https://github.com./owner/tool/blob/main/x)",
+        `[k](${REPO}/blob/refs/heads/main/x)`,
+        "[l](https://github.dev/owner/tool/edit/main/x)",
+        `[m]( ${REPO}/commits/main/x)`,
       ]),
     ).toStrictEqual([
-      `README.md:1: links the repository at main, not at the tag v1.2.3: ${REPO}/blob/main/A.md`,
-      "README.md:2: links the repository at v1.2.2, not at the tag v1.2.3: HTTPS://GITHUB.COM/OWNER/Tool/tree/v1.2.2/test",
-      `README.md:3: links the repository at no revision, not at the tag v1.2.3: ${REPO}/blob`,
-      "README.md:4: links the repository at main, not at the tag v1.2.3: https://www.github.com/owner/tool.git/raw/main/x",
-      `README.md:5: links the repository at main, not at the tag v1.2.3: ${REPO}//blame//main/x`,
-      `README.md:6: links the repository at main, not at the tag v1.2.3: ${REPO}/%62lob/main/x`,
-      "README.md:7: links the repository at main, not at the tag v1.2.3: https://raw.githubusercontent.com/OWNER/tool/main/x",
-      `README.md:8: links the repository at main, not at the tag v1.2.3: ${REPO}/blob/main/y`,
-      `README.md:9: links the repository at V1.2.3, not at the tag v1.2.3: ${REPO}/Blob/V1.2.3/x`,
-      "README.md:10: links the repository at no revision, not at the tag v1.2.3: https://raw.githubusercontent.com/owner/tool/",
+      at(1, "main", `${REPO}/blob/main/A.md`),
+      at(2, "v1.2.2", "HTTPS://GITHUB.COM/OWNER/Tool/tree/v1.2.2/test"),
+      at(3, undefined, `${REPO}/blob`),
+      at(4, "main", "https://www.github.com/owner/tool.git/raw/main/x"),
+      at(5, "main", `${REPO}//blame//main/x`),
+      at(6, "main", `${REPO}/%62lob/main/x`),
+      at(7, "main", "https://raw.githubusercontent.com/OWNER/tool/main/x"),
+      at(8, "main", `${REPO}/blob/main/y`),
+      at(9, "V1.2.3", `${REPO}/Blob/V1.2.3/x`),
+      at(10, undefined, "https://raw.githubusercontent.com/owner/tool/"),
+      at(11, "main", "https://github.com/owner/tool/blob/main/x"),
+      at(12, "main", "www.github.com/owner/tool/blob/main/x"),
+      at(13, "main", "https://github.com./owner/tool/blob/main/x"),
+      at(14, "main", `${REPO}/blob/refs/heads/main/x`),
+      at(15, "main", "https://github.dev/owner/tool/edit/main/x"),
+      at(16, "main", `${REPO}/commits/main/x`),
     ]);
   });
 
-  it("refuse every form they do not read: a reference, HTML, an autolink, an unread target, a link it cannot parse, a repository link with a user, a port or an undecodable part", () => {
-    const unread = (line: number, form: string, text: string): string => `README.md:${String(line)}: ${form}, which this check does not read; write an inline link: ${text}`;
+  it("refuse every form they do not read: HTML or an autolink outside code on any line, a definition in any container, an unread target or page", () => {
     expect(
       problems([
         "[a]: CONTRIBUTING.md",
-        "   [b]: x",
-        "    [c]: code, indented four spaces",
-        '<a href="CONTRIBUTING.md">c</a>',
-        '<img alt="x" src="x.png">',
+        "> [b]: CONTRIBUTING.md",
+        "- [c]: CONTRIBUTING.md",
+        "[^1]: a footnote",
+        "<a",
+        '  href="CONTRIBUTING.md">contributing</a>',
+        '<source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">',
         `<${REPO}/blob/main/x>`,
-        "[d](<x y>)",
-        "[e](x%20y) [f](x?y)",
-        `[g](https://user@github.com/owner/tool/blob/main/x)`,
-        "[h](https://github.com:8443/owner/tool/blob/main/x)",
-        `[i](${REPO}/blob/%E0%A4%A/x)`,
-        "[j](https://[x/y)",
-        "[k](https://:pw@github.com/owner/tool/blob/v1.2.3/x)",
+        "[d](<x y>) [e](x%20y) [f](x?y) [g]()",
+        "[h](https://user@github.com/owner/tool/blob/main/x) [i](https://:pw@github.com/owner/tool/blob/v1.2.3/x)",
+        "[j](https://github.com:8443/owner/tool/blob/main/x)",
+        `[k](${REPO}/blob/%E0%A4%A/x) [l](https://[x/y)`,
+        `[m](${REPO}/archive/main.zip) [n](https://codeload.github.com/owner/tool/zip/main) [o](${REPO}/compare/v1...main)`,
+        "[p](https://github.com/&#79;wner/tool/blob/main/x) [q](CONTRIBUTING&#46;md) [r](CONTRIBUTING\\.md)",
       ]),
     ).toStrictEqual([
-      unread(1, "a reference link", "[a]: CONTRIBUTING.md"),
-      unread(2, "a reference link", "   [b]: x"),
-      unread(4, "an HTML link", '<a href="CONTRIBUTING.md">c</a>'),
-      unread(5, "an HTML link", '<img alt="x" src="x.png">'),
-      unread(6, "an autolink", `<${REPO}/blob/main/x>`),
-      unread(7, "a target in angle brackets or holding % or ?", "<x"),
-      unread(8, "a target in angle brackets or holding % or ?", "x%20y"),
-      unread(8, "a target in angle brackets or holding % or ?", "x?y"),
-      unread(9, "a repository link with a user or a port", "https://user@github.com/owner/tool/blob/main/x"),
-      unread(10, "a repository link with a user or a port", "https://github.com:8443/owner/tool/blob/main/x"),
-      unread(11, "a repository link it cannot decode", `${REPO}/blob/%E0%A4%A/x`),
+      unread(1, "a reference or footnote definition", "[a]: CONTRIBUTING.md"),
+      unread(2, "a reference or footnote definition", "> [b]: CONTRIBUTING.md"),
+      unread(3, "a reference or footnote definition", "- [c]: CONTRIBUTING.md"),
+      unread(4, "a reference or footnote definition", "[^1]: a footnote"),
+      unread(5, "an HTML tag or an autolink", "<a"),
+      unread(6, "an HTML tag or an autolink", "</a>"),
+      unread(7, "an HTML tag or an autolink", "<source"),
+      unread(8, "an HTML tag or an autolink", `<${REPO}/blob/main/x>`),
+      unread(9, "an HTML tag or an autolink", "<x"),
+      unread(9, "a target in angle brackets", "<x"),
+      unread(9, "a target holding %, ?, & or a backslash", "x%20y"),
+      unread(9, "a target holding %, ?, & or a backslash", "x?y"),
+      unread(9, "an empty link target", ""),
+      unread(10, "a repository link with a user or a port", "https://user@github.com/owner/tool/blob/main/x"),
+      unread(10, "a repository link with a user or a port", "https://:pw@github.com/owner/tool/blob/v1.2.3/x"),
+      unread(11, "a repository link with a user or a port", "https://github.com:8443/owner/tool/blob/main/x"),
+      unread(12, "a repository link it cannot decode", `${REPO}/blob/%E0%A4%A/x`),
       unread(12, "a link it cannot parse", "https://[x/y"),
-      unread(13, "a repository link with a user or a port", "https://:pw@github.com/owner/tool/blob/v1.2.3/x"),
+      unread(13, "a repository page this check does not read", `${REPO}/archive/main.zip`),
+      unread(13, "a repository page this check does not read", "https://codeload.github.com/owner/tool/zip/main"),
+      unread(13, "a repository page this check does not read", `${REPO}/compare/v1...main`),
+      unread(14, "a link holding &, which a page may read as an entity", "https://github.com/&#79;wner/tool/blob/main/x"),
+      unread(14, "a target holding %, ?, & or a backslash", "CONTRIBUTING&#46;md"),
+      unread(14, "a target holding %, ?, & or a backslash", "CONTRIBUTING\\.md"),
     ]);
   });
 

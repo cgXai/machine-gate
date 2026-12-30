@@ -2,9 +2,9 @@
  * The gate of the packed package's files: the unpacked tarball holds exactly the launcher, the manifest, the README,
  * the changelog, the licences and one built `dist/<x>.js` per source `src/<x>.ts` (`expectedFiles`), nothing missing
  * and nothing more, so that a source, a test, a map or a private file that would ship is refused before the package
- * is published; and in a shipped Markdown file, every relative link names a shipped file and every link into the
- * repository's files names the version's tag, any other form of link refused (`linkProblems`, held by the package's
- * tests; it checks neither fragments nor what the tag holds). The workflows run it on the
+ * is published; and in a shipped Markdown file, read whole, its code apart, every relative link names a shipped file and
+ * every link or bare URL into the repository's files names the version's tag, any form of link it does not read refused
+ * (`linkProblems`, held by the package's tests; it checks neither fragments nor what the tag holds). The workflows run it on the
  * tarball they pack (`packCommand`, through `processIo`); its exit codes follow the tools' contract: 0 when the files
  * are exactly those, 1 when they are not or a directory cannot be read, 2 for a usage error.
  */
@@ -36,45 +36,138 @@ export function packProblems(shipped: readonly string[], sources: readonly strin
   return [...missing, ...more];
 }
 
-/** An inline link's opening and target, `](target`, up to the target's first space or closing parenthesis. */
-const INLINE_LINK = /\]\([^)\s]*/gu;
+/** A fence opening or closing a fenced code block: up to three spaces, then three or more backticks or tildes. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
 
 /**
- * A URL a page turns into a link though no link syntax wraps it, up to a space or a character that closes a link or
- * quotes it, never one an inline link (`](`) or an autolink (`<`) opens: those are read as such.
+ * A code span: a run of backticks, not escaped, then the fewest characters up to a run of the same length, never
+ * across a blank line, which ends the paragraph a code span lives in.
  */
-const BARE_URL = /(?<!\]\(|<)\bhttps?:\/\/[^\s)>\]"'`]+/giu;
+const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/gu;
 
-/** What ends a sentence after a bare URL, which a page leaves out of the link. */
-const SENTENCE_END = /[.,;:!]+$/u;
+/** An HTML tag, a declaration or an autolink: `<` then a letter, `/`, `!` or `?`, an HTML comment's own marks apart. */
+const TAG = /<(?!!--)[a-z/!?][^\s>]*>?/giu;
 
-/** The forms of a line this law does not read, each refused with its name: links it would otherwise miss. */
-const UNREAD_FORMS: readonly (readonly [RegExp, string])[] = [
-  [/^ {0,3}\[[^\]]+\]:/u, "a reference link"],
-  [/<[a-z][^>]*\s(?:href|src)\s*=/iu, "an HTML link"],
-  [/<[a-z][a-z0-9+.-]*:[^>\s]*>/iu, "an autolink"],
-];
+/** What a reference or a footnote definition holds, wherever it stands: a label closed then a colon. */
+const DEFINITION = /\]:/gu;
 
-/** A relative target this law does not read: in angle brackets, or holding an escape or a query it would have to undo. */
-const UNREAD_TARGET = /^<|[%?]/u;
+/** An inline link's opening, before its target. */
+const OPENING = /\]\(/gu;
+
+/**
+ * A URL a page turns into a link though no link syntax wraps it: `http://`, `https://` or `www.` after no letter or
+ * digit, up to a space or a `<`.
+ */
+const BARE_URL = /(?<![a-z0-9])(?:https?:\/\/|www\.)[^\s<]+/giu;
+
+/** What a page leaves out of a bare URL at its end: punctuation that ends a sentence or marks emphasis. */
+const TRAILING = /[?!.,:;*_~"']$/u;
+
+/** A relative target this law does not read: holding an escape, a query, an entity or a backslash it would have to undo. */
+const UNREAD_TARGET = /[%?&\\]/u;
 
 /** A target with a scheme (`https:`, `mailto:`), which points outside the package. */
 const SCHEME = /^[a-z][a-z0-9+.-]*:/iu;
 
 /** The pages of a repository that show its files at a revision, the revision the part after them. */
-const FILE_PAGES: readonly string[] = ["blob", "tree", "raw", "blame"];
+const FILE_PAGES: readonly string[] = ["blame", "blob", "commits", "edit", "raw", "tree"];
+
+/** The pages of a repository that show none of its files at a revision: the repository's own page among them. */
+const OTHER_PAGES: readonly string[] = ["", "actions", "discussions", "issues", "pull", "pulls", "releases", "security", "tags", "wiki"];
 
 /** The host GitHub serves a repository's raw files from, the revision the part after the owner and the name. */
 const RAW_HOST = "raw.githubusercontent.com";
 
+/** The hosts that show a GitHub repository's pages as `github.com` does. */
+const MIRROR_HOSTS: readonly string[] = ["github.dev"];
+
+/** The hosts that serve a GitHub repository's archives, which this law does not read. */
+const ARCHIVE_HOSTS: readonly string[] = ["codeload.github.com"];
+
+/** `text` with every character but a line break written as a space: what a page renders no link in, kept in place. */
+function blank(text: string): string {
+  return text.replaceAll(/[^\n]/gu, " ");
+}
+
+/**
+ * `text` with its fenced code blocks and code spans blanked (`blank`), lines and columns kept: a page renders no link
+ * in code. A fence opens at a line's start, its backticks' info holding no backtick, and closes at a line of the same
+ * character, at least as long, or at the end; a code span is `CODE_SPAN`. Indented code is read as text, refused
+ * rather than passed where it holds a link.
+ */
+function withoutCode(text: string): string {
+  const lines = text.split("\n");
+  let open: string | undefined;
+  const kept = lines.map((line) => {
+    const [, run = "", info = ""] = FENCE.exec(line) ?? [];
+    if (open === undefined) {
+      if (run !== "" && !(run.startsWith("`") && info.includes("`"))) {
+        open = run;
+        return blank(line);
+      }
+      return line;
+    }
+    if (run.startsWith(open.charAt(0)) && run.length >= open.length && info.trim() === "") {
+      open = undefined;
+    }
+    return blank(line);
+  });
+  return kept.join("\n").replaceAll(CODE_SPAN, (span) => blank(span));
+}
+
+/**
+ * The target of the inline link whose `](` ends at `from` in `text`, and where it ends: blanks and one line break
+ * skipped first, then up to a blank or the parenthesis that closes the link, balanced parentheses kept, as a page reads
+ * it; `angle` when it opens with `<`, which this law does not read.
+ */
+function targetAt(text: string, from: number): { readonly start: number; readonly end: number; readonly angle: boolean } {
+  const after = text.slice(from);
+  const start = from + after.length - after.replace(/^[ \t]*(?:\n[ \t]*)?/u, "").length;
+  let end = start;
+  let depth = 0;
+  while (end < text.length && !/\s/u.test(text.charAt(end)) && !(text.charAt(end) === ")" && depth === 0)) {
+    if (text.charAt(end) === "(") {
+      depth += 1;
+    } else if (text.charAt(end) === ")") {
+      depth -= 1;
+    }
+    end += 1;
+  }
+  return { start, end, angle: text.charAt(start) === "<" };
+}
+
+/** `url` without what a page leaves out of a bare URL at its end: `TRAILING`, and a `)` it does not balance. */
+function trimmed(url: string): string {
+  let kept = url;
+  for (;;) {
+    if (TRAILING.test(kept)) {
+      kept = kept.slice(0, -1);
+    } else if (kept.endsWith(")") && kept.split(")").length > kept.split("(").length) {
+      kept = kept.slice(0, -1);
+    } else {
+      return kept;
+    }
+  }
+}
+
+/** Where a URL points in a repository: elsewhere, a page with no files, a form this law does not read, or a revision. */
+type Where = { readonly kind: "outside" | "page" } | { readonly kind: "unread"; readonly why: string } | { readonly kind: "revision"; readonly revision: string | undefined };
+
+/** The revision `parts` name from `at` on: the part there, or the one after `refs/heads/` or `refs/tags/`. */
+function revisionOf(parts: readonly string[], at: number): string | undefined {
+  return parts[at] === "refs" && (parts[at + 1] === "heads" || parts[at + 1] === "tags") ? parts[at + 2] : parts[at];
+}
+
 /**
  * Where the URL `target` points in the repository `repository` (its web address, `https://<host>/<owner>/<name>`):
- * `outside` when it is another host or repository, `unread` with why when it cannot be parsed or names the repository in
- * a form this law does not read, else the revision a page of its files names (`undefined` for none), or `page` for another page of it.
- * Scheme, host and owner compare without case, `http` as `https`, `www.` and a name's `.git` dropped, each part of the
- * path decoded and empty parts left out, so that no spelling of a link into the repository passes unchecked.
+ * `outside` when it is another host or repository, `unread` with why when it cannot be parsed, holds `&`, names the
+ * repository with a user, a port or a part it cannot decode, or names a page or a host neither list holds, else the
+ * revision a page of its files names (`FILE_PAGES`, the raw host; `undefined` for none), or `page` for one of
+ * `OTHER_PAGES`. Scheme, host and owner compare without case, `http` as `https`, `www.`, a host's final dot and a
+ * name's `.git` dropped, the mirror hosts read as GitHub's, each part of the path decoded and empty parts left out, so
+ * that no spelling of a link into the repository passes unchecked.
  */
-function repositoryRevision(target: string, repository: string): { readonly kind: "outside" | "page" } | { readonly kind: "unread"; readonly why: string } | { readonly kind: "revision"; readonly revision: string | undefined } {
+function repositoryRevision(target: string, repository: string): Where {
   const home = new URL(repository);
   const [owner = "", name = ""] = home.pathname.split("/").filter((part) => part !== "").map((part) => part.toLowerCase());
   let url: URL;
@@ -83,9 +176,15 @@ function repositoryRevision(target: string, repository: string): { readonly kind
   } catch {
     return { kind: "unread", why: "a link it cannot parse" };
   }
-  const host = url.hostname.replace(/^www\./u, "");
-  const raw = host === RAW_HOST && home.hostname === "github.com";
-  if (!["http:", "https:"].includes(url.protocol) || (host !== home.hostname && !raw)) {
+  if (target.includes("&")) {
+    return { kind: "unread", why: "a link holding &, which a page may read as an entity" };
+  }
+  const host = url.hostname.replace(/\.$/u, "").replace(/^www\./u, "");
+  const github = home.hostname === "github.com";
+  const raw = github && host === RAW_HOST;
+  const archive = github && ARCHIVE_HOSTS.includes(host);
+  const same = host === home.hostname || (github && MIRROR_HOSTS.includes(host));
+  if (!["http:", "https:"].includes(url.protocol) || !(same || raw || archive)) {
     return { kind: "outside" };
   }
   let parts: readonly string[];
@@ -94,7 +193,7 @@ function repositoryRevision(target: string, repository: string): { readonly kind
   } catch {
     return { kind: "unread", why: "a repository link it cannot decode" };
   }
-  const [linkOwner = "", linkName = "", page = "", revision] = parts;
+  const [linkOwner = "", linkName = "", page = ""] = parts;
   if (linkOwner.toLowerCase() !== owner || linkName.toLowerCase().replace(/\.git$/u, "") !== name) {
     return { kind: "outside" };
   }
@@ -102,63 +201,75 @@ function repositoryRevision(target: string, repository: string): { readonly kind
     return { kind: "unread", why: "a repository link with a user or a port" };
   }
   if (raw) {
-    return { kind: "revision", revision: page === "" ? undefined : page };
+    return { kind: "revision", revision: revisionOf(parts, 2) };
   }
-  return FILE_PAGES.includes(page.toLowerCase()) ? { kind: "revision", revision } : { kind: "page" };
+  if (FILE_PAGES.includes(page.toLowerCase())) {
+    return { kind: "revision", revision: revisionOf(parts, 3) };
+  }
+  return !archive && OTHER_PAGES.includes(page.toLowerCase()) ? { kind: "page" } : { kind: "unread", why: "a repository page this check does not read" };
 }
 
 /**
  * The problems of the links of the Markdown file `file`, whose text is `text`, in a package shipping `shipped`, one line
- * each in their order: a relative target (its fragment apart, its path normalized) that names no shipped file, which
- * breaks in the installed package; a link or a bare URL into the files of the repository `repository` that names
- * another revision than the tag `v<version>`, or none, in any spelling of the repository's address
- * (`repositoryRevision`); and each form this law does not read (`UNREAD_FORMS`, `UNREAD_TARGET`, a repository link with
- * a user, a port or a part it cannot decode), refused rather than passed. It does not check that a fragment names a
- * heading, nor that a file exists at the tag; a target opening with `#` stays within the file.
+ * each in their order in the text, read whole, its code apart (`withoutCode`), so that no form is missed for spanning
+ * lines: a relative target (its fragment apart, resolved against the file's directory) that names no shipped file,
+ * which breaks in the installed package; a link or a bare URL into the files of the repository `repository` that
+ * names another revision than the tag `v<version>`, or none, in any spelling of the repository's address
+ * (`repositoryRevision`); and each form this law does not read, refused rather than passed: an HTML tag or an
+ * autolink (`TAG`), a reference or a footnote definition (`DEFINITION`), an empty target, a target in angle brackets
+ * or one `UNREAD_TARGET` holds, and what `repositoryRevision` does not read. It does not check that a fragment names a
+ * heading, nor that a file exists at the tag; a target opening with `#` stays within the file. An HTML comment's text
+ * is read as text, its links checked though a page does not render them.
  */
 export function linkProblems(file: string, text: string, shipped: readonly string[], repository: string, version: string): readonly string[] {
-  const problems: string[] = [];
-  for (const [index, line] of text.split("\n").entries()) {
-    const at = `${file}:${String(index + 1)}`;
-    const unread = (form: string, shown: string): void => {
-      problems.push(`${at}: ${form}, which this check does not read; write an inline link: ${escaped(shown, 200)}`);
-    };
-    for (const [form, name] of UNREAD_FORMS) {
-      if (form.test(line)) {
-        unread(name, line);
-      }
+  const read = withoutCode(text.replaceAll("\r\n", "\n").replaceAll("\r", "\n"));
+  const problems: (readonly [number, string])[] = [];
+  const lineAt = (index: number): string => `${file}:${String(read.slice(0, index).split("\n").length)}`;
+  const lineOf = (index: number): string => read.slice(read.lastIndexOf("\n", index - 1) + 1).split("\n", 1).join("");
+  const unread = (index: number, form: string, shown: string): void => {
+    problems.push([index, `${lineAt(index)}: ${form}, which this check does not read: ${escaped(shown, 200)}`]);
+  };
+  const into = (index: number, url: string, shown: string): void => {
+    const where = repositoryRevision(url, repository);
+    if (where.kind === "unread") {
+      unread(index, where.why, shown);
+    } else if (where.kind === "revision" && where.revision !== `v${version}`) {
+      const revision = where.revision === undefined ? "no revision" : `'${escaped(where.revision, 200)}'`;
+      problems.push([index, `${lineAt(index)}: links the repository at ${revision}, not at the tag 'v${escaped(version, 200)}': ${escaped(shown, 200)}`]);
     }
-    const into = (target: string): void => {
-      const where = repositoryRevision(target, repository);
-      if (where.kind === "unread") {
-        unread(where.why, target);
-      } else if (where.kind === "revision" && where.revision !== `v${version}`) {
-        problems.push(`${at}: links the repository at ${where.revision === undefined ? "no revision" : escaped(where.revision, 200)}, not at the tag v${escaped(version, 200)}: ${escaped(target, 200)}`);
+  };
+  let rest = read;
+  for (const match of read.matchAll(TAG)) {
+    unread(match.index, "an HTML tag or an autolink", match[0]);
+    rest = rest.slice(0, match.index) + blank(match[0]) + rest.slice(match.index + match[0].length);
+  }
+  for (const match of read.matchAll(DEFINITION)) {
+    unread(match.index, "a reference or footnote definition", lineOf(match.index).trim());
+  }
+  for (const match of read.matchAll(OPENING)) {
+    const { start, end, angle } = targetAt(read, match.index + match[0].length);
+    const target = read.slice(start, end);
+    rest = rest.slice(0, start) + blank(target) + rest.slice(end);
+    if (angle) {
+      unread(start, "a target in angle brackets", target);
+    } else if (target === "") {
+      unread(start, "an empty link target", target);
+    } else if (SCHEME.test(target)) {
+      into(start, target, target);
+    } else if (UNREAD_TARGET.test(target)) {
+      unread(start, "a target holding %, ?, & or a backslash", target);
+    } else if (!target.startsWith("#")) {
+      const path = target.replace(/#.*$/u, "");
+      if (path.startsWith("/") || !shipped.includes(posix.normalize(posix.join(posix.dirname(file), path)))) {
+        problems.push([start, `${lineAt(start)}: links ${escaped(target, 200)}, which the package does not ship`]);
       }
-    };
-    for (const match of line.matchAll(INLINE_LINK)) {
-      const target = match[0].slice("](".length);
-      if (target.startsWith("#")) {
-        continue;
-      }
-      if (SCHEME.test(target)) {
-        into(target);
-        continue;
-      }
-      if (UNREAD_TARGET.test(target)) {
-        unread("a target in angle brackets or holding % or ?", target);
-        continue;
-      }
-      const path = posix.normalize(target.replace(/#.*$/u, ""));
-      if (!shipped.includes(path)) {
-        problems.push(`${at}: links ${escaped(target, 200)}, which the package does not ship`);
-      }
-    }
-    for (const match of line.matchAll(BARE_URL)) {
-      into(match[0].replace(SENTENCE_END, ""));
     }
   }
-  return problems;
+  for (const match of rest.matchAll(BARE_URL)) {
+    const url = trimmed(match[0]);
+    into(match.index, url.toLowerCase().startsWith("www.") ? `http://${url}` : url, url);
+  }
+  return problems.sort(([one], [other]) => one - other).map(([, problem]) => problem);
 }
 
 /** Every file under `dir`, by its path from it with `/` between its parts, sorted; a link counts as a file, a directory never. */
