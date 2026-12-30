@@ -136,10 +136,11 @@ whatever the settings hold. Any other word opening with a dash before the comman
 Before it waits, a run reads its own start time with `/bin/ps -o lstart= -p <pid>`, by that absolute path: its place
 names its pid and that start time, so that a pid the system reuses after a crash never passes for it. Where `/bin/ps`
 cannot run (a sandbox that forbids it, a process limit) or lists no process of that pid, the run is refused, exit 2,
-the command not run, in one line:
+the command not run, in one line, the first form or the second:
 
 ```text
-error: machine-gate: /bin/ps cannot read this run's start time (pid <pid>): <why>; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run (see: machine-gate --help)
+error: machine-gate: /bin/ps cannot read this run's start time (pid <pid>): <why>; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run
+error: machine-gate: /bin/ps lists no process of this run's pid (<pid>), so its start time cannot be read; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run
 ```
 
 A run starts only when free memory, load and free disk are within their bounds, read again at every poll (every 5

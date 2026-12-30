@@ -978,12 +978,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     }
   };
   // A run names its place by its pid and start time, so that a pid reused after a crash never passes for it: without
-  // /bin/ps it cannot, and is refused before it takes anything.
+  // /bin/ps it cannot, and is refused before it holds any place or ticket. The cause is the environment, not the
+  // command line, so the line gives no usage hint.
   const reading = io.identify(io.pid, readTimeoutMs);
   if (reading.kind !== "found") {
     const pid = String(io.pid);
     const cause = reading.kind === "unread" ? `/bin/ps cannot read this run's start time (pid ${pid}): ${escaped(reading.why, 300)}` : `/bin/ps lists no process of this run's pid (${pid}), so its start time cannot be read`;
-    io.err(`${usageError(settings.name, `${cause}; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run`, script)}\n`);
+    io.err(`error: ${settings.name}: ${cause}; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run\n`);
     return 2;
   }
   const me = reading.child;

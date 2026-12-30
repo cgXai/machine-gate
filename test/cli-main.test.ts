@@ -196,7 +196,7 @@ describe("the entry's main", () => {
     // A /bin/ps that cannot read the run's start time is a refusal of its own, its cause escaped, not the lock's failure.
     expect([await main(unread.proc, POLICY), unread.seen.stderr.written]).toStrictEqual([
       2,
-      [`error: kiln-gate: /bin/ps cannot read this run's start time (pid ${String(fake.io.pid)}): ps\\u000afailed; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run (see: kiln-gate.sh --help)\n`],
+      [`error: kiln-gate: /bin/ps cannot read this run's start time (pid ${String(fake.io.pid)}): ps\\u000afailed; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run\n`],
     ]);
     const throwing: Policy = {
       ...POLICY,

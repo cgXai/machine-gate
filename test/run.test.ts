@@ -1395,7 +1395,7 @@ describe("run", () => {
     fake.started.delete(SELF);
     expect(await runs(fake, ["x"])).toBe(2);
     expect([fake.err, fake.commands]).toStrictEqual([
-      ["error: kiln-gate: /bin/ps lists no process of this run's pid (100), so its start time cannot be read; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run (see: kiln-gate.sh --help)"],
+      ["error: kiln-gate: /bin/ps lists no process of this run's pid (100), so its start time cannot be read; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run"],
       [],
     ]);
   });
@@ -1405,23 +1405,26 @@ describe("run", () => {
     fake.unread.add(SELF);
     expect(await runs(fake, ["x"])).toBe(2);
     expect([fake.err, fake.commands]).toStrictEqual([
-      ["error: kiln-gate: /bin/ps cannot read this run's start time (pid 100): spawnSync ps EAGAIN; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run (see: kiln-gate.sh --help)"],
+      ["error: kiln-gate: /bin/ps cannot read this run's start time (pid 100): spawnSync ps EAGAIN; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run"],
       [],
     ]);
   });
 
-  it("gives in the README the line /bin/ps's refusal writes, under the command's name, and names /bin/ps in the exit table and for a sandbox", async () => {
-    const fake = machine();
-    fake.unread.add(SELF);
-    expect(await runs(fake, ["x"])).toBe(2);
-    // The line as the shipped command writes it: its name and its script machine-gate, the pid and the cause as placeholders.
-    const line = (fake.err[0] ?? "").replace("kiln-gate.sh", "machine-gate").replace("kiln-gate", "machine-gate").replace("pid 100", "pid <pid>").replace("spawnSync ps EAGAIN", "<why>");
+  it("gives in the README both lines /bin/ps's refusal writes, under the command's name, and names /bin/ps in the exit table and for a sandbox", async () => {
+    const unread = machine();
+    unread.unread.add(SELF);
+    const none = machine();
+    none.started.delete(SELF);
+    expect([await runs(unread, ["x"]), await runs(none, ["x"])]).toStrictEqual([2, 2]);
+    // The lines as the shipped command writes them: its name machine-gate, the pid and the cause as placeholders.
+    const lines = [...unread.err, ...none.err].map((line) => line.replace("kiln-gate", "machine-gate").replaceAll("100", "<pid>").replace("spawnSync ps EAGAIN", "<why>"));
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").split("\n");
     expect([
-      readme.includes(line),
+      lines.length,
+      lines.filter((line) => !readme.includes(line)),
       readme.filter((text) => text.startsWith("| 2 |") && text.includes("a `/bin/ps` that cannot read the run's start time")).length,
       readme.includes("and let the sandbox run `/bin/ps`, which every run needs (see Start rules)."),
-    ]).toStrictEqual([true, 1, true]);
+    ]).toStrictEqual([2, [], 1, true]);
   });
 });
 
