@@ -87,6 +87,8 @@ export interface RunIo {
   readonly pid: number;
   /** The platform the run is on, as Node names it (`darwin` for macOS): the lock runs on macOS only. */
   readonly platform: string;
+  /** The package's version, as its manifest holds it, which `--version` prints; read only then. */
+  readonly version: () => string;
   /** This machine's name. */
   readonly host: string;
   /** The working directory. */
@@ -398,7 +400,8 @@ function usageOf(script: string, classVariable: string, hooks: Hooks): string {
     `${pad}${script} --reserve <pid> --for <duration>`,
     `${pad}${script} --mode show | --mode set <mode> | --mode clear`,
     ...(hooks.keep === undefined ? [] : [`${pad}${script} --keep ...   (see: ${script} --keep --help)`]),
-    `${pad}${script} --help`,
+    `${pad}${script} --help | -h`,
+    `${pad}${script} --version`,
     `Runs <command> once the machine has room for its class, heavy unless a class flag or ${classVariable} says`,
     "otherwise, and exits with its code. A command that opens with a dash comes after a literal --.",
     "",
@@ -643,9 +646,9 @@ export function parse(
       // The end of the flags: what follows is the command, whatever it opens with.
       at += 1;
       break;
-    } else if (word === "--help") {
-      // Among other words: the usage takes none.
-      return { error: usageError(tool, `--help takes no other word`, script) };
+    } else if (word === "--help" || word === "-h" || word === "--version") {
+      // Among other words: the usage and the version take none.
+      return { error: usageError(tool, `${word} takes no other word`, script) };
     } else if (word?.startsWith("-") === true) {
       // A single dash too (`-h`): never taken for the command, which `--` lets open with one.
       return { error: unknownOption(tool, word, script) };
@@ -817,13 +820,21 @@ function alarm(): { readonly wake: Wake; readonly ring: () => void } {
 /**
  * Runs `args` (the script's name, then its arguments), with the policy `hooks` give, under the settings
  * file `settingsFile` names, the entry's (`loadSettings`: the variable `SETTINGS_VARIABLE` first); its exit code.
- * @throws {Error} when this process's own start time cannot be read, and what the file system throws setting up or
- * leaving the store and the places (an entry turns either into one line and exit 2, or 1 once the command ran).
+ * `--version` alone prints the package's version (`RunIo.version`) before any setting is read, so that it answers
+ * whatever the settings hold; `-h` is `--help`.
+ * @throws {Error} what the file system throws setting up or leaving the store and the places, and what reading the
+ * version throws (an entry turns either into one line and exit 2, or 1 once the command ran).
  */
 export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INERT_HOOKS, settingsFile?: string): Promise<number> {
-  const [entry = KEYS.name.fallback, ...rest] = args;
+  const [entry = KEYS.name.fallback, ...words] = args;
   // Every hint names the entry as one shell word, escaped (`scriptShown`); the keep hook takes it as it was run.
   const script = scriptShown(entry);
+  if (words.length === 1 && words[0] === "--version") {
+    io.out(`${io.version()}\n`);
+    return 0;
+  }
+  // `-h` alone is `--help`; among other words the parser refuses it under its own name.
+  const rest = words.length === 1 && words[0] === "-h" ? ["--help"] : words;
   /**
    * Refuses the run with `line` under the settings `under`, exit 2; `--help` alone still prints the usage, so that the
    * hint every refusal gives answers whatever is refused.

@@ -98,9 +98,9 @@ What this pre-alpha does not do yet, each planned for 0.1.0 unless it says other
 
 You give each run a class. With no class flag, a run is heavy, or of the class `MACHINE_GATE_CLASS` names.
 `machine-gate --help` prints every form of the command line, and still prints it when the settings or a variable are
-refused (exit 2 then, the refusal on stderr). Any other word opening with a dash before the command, `-h` included, is
-refused (exit 2), and so is `--help` among other words; a command that itself opens with a dash comes after a literal
-`--`.
+refused (exit 2 then, the refusal on stderr); `-h` is `--help`. `machine-gate --version` prints the package's version,
+whatever the settings hold. Any other word opening with a dash before the command is refused (exit 2), and so is
+`--help`, `-h` or `--version` among other words; a command that itself opens with a dash comes after a literal `--`.
 
 | Class | Runs beside | Meant for |
 |---|---|---|
@@ -382,7 +382,7 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 
 | Code | Meaning |
 |---|---|
-| 0 | `--help`, `--mode show`, `--mode set` or `--mode clear`, `--reserve`, done |
+| 0 | `--help` or `-h`, `--version`, `--mode show`, `--mode set` or `--mode clear`, `--reserve`, done |
 | the command's own | the command ran; its code is passed through unchanged |
 | 1 | the `machine-gate` program itself failed while the command ran (a command's own 1 reads the same); or a sub-command that runs no command could not do its work: `--mode set` or `--mode clear` whose write the file system refused, `--reserve` whose write was refused or whose pid names no process or cannot be read |
 | 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, a Node too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |

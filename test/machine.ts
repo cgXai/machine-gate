@@ -286,6 +286,8 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
       // No race pause but where a test sets one.
       racePauseMs: 0,
       platform: "darwin",
+      // A version no release has, so that a version read from the package instead fails.
+      version: () => "9.8.7-fake.1",
       host: "host one",
       cwd: dir,
       now: () => clock,

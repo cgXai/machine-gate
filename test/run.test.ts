@@ -91,8 +91,8 @@ describe("parse", () => {
   });
 
   it("refuses a single-dash word among the flags and --help among other words, before any wait; -- still lets a command open with a dash", () => {
-    expect([parse(TOOL, "p", ["-h"], undefined), parse(TOOL, "p", ["--light", "-v", "a"], undefined), parse(TOOL, "p", ["--light", "--help"], undefined), parse(TOOL, "p", ["--", "-h"], undefined)]).toStrictEqual([
-      { error: `error: ${TOOL}: unknown option -h (see: p --help)` },
+    expect([parse(TOOL, "p", ["-x"], undefined), parse(TOOL, "p", ["--light", "-v", "a"], undefined), parse(TOOL, "p", ["--light", "--help"], undefined), parse(TOOL, "p", ["--", "-h"], undefined)]).toStrictEqual([
+      { error: `error: ${TOOL}: unknown option -x (see: p --help)` },
       { error: `error: ${TOOL}: unknown option -v (see: p --help)` },
       { error: `error: ${TOOL}: --help takes no other word (see: p --help)` },
       { runClass: "heavy", name: "-h", args: [] },
@@ -354,7 +354,8 @@ describe("run", () => {
           `usage: ${fake.script} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`,
           `       ${fake.script} --reserve <pid> --for <duration>`,
           `       ${fake.script} --mode show | --mode set <mode> | --mode clear`,
-          `       ${fake.script} --help`,
+          `       ${fake.script} --help | -h`,
+          `       ${fake.script} --version`,
           "Runs <command> once the machine has room for its class, heavy unless a class flag or KILN_CLASS says",
           "otherwise, and exits with its code. A command that opens with a dash comes after a literal --.",
           "",
@@ -367,6 +368,30 @@ describe("run", () => {
     expect([fake.err, fake.commands]).toStrictEqual([[`error: kiln-gate: --help takes no other word (see: ${fake.script} --help)`], []]);
   });
 
+  it("prints for -h alone the usage --help prints, exit 0, and refuses -h with more words, exit 2", async () => {
+    const helped = machine();
+    const short = machine();
+    expect([await runs(helped, ["--help"]), await runs(short, ["-h"])]).toStrictEqual([0, 0]);
+    expect([short.out, short.err, short.commands]).toStrictEqual([helped.out, [], []]);
+    expect(short.out.join("")).toContain("usage: ");
+    for (const args of [["-h", "x"], ["--light", "-h"]]) {
+      const fake = machine();
+      expect([args, await runs(fake, args), fake.err, fake.commands]).toStrictEqual([args, 2, [`error: kiln-gate: -h takes no other word (see: ${fake.script} --help)`], []]);
+    }
+  });
+
+  it("prints for --version alone the package's version on stdout, exit 0, even under settings it refuses, and refuses it with more words", async () => {
+    const fake = machine();
+    expect([await runs(fake, ["--version"]), fake.out, fake.err, fake.commands]).toStrictEqual([0, ["9.8.7-fake.1\n"], [], []]);
+    const refusedSettings = machine();
+    refusedSettings.env["KILN_POLL"] = "soon";
+    expect([await runs(refusedSettings, ["--version"]), refusedSettings.out, refusedSettings.err]).toStrictEqual([0, ["9.8.7-fake.1\n"], []]);
+    for (const args of [["--version", "x"], ["--light", "--version"]]) {
+      const more = machine();
+      expect([args, await runs(more, args), more.out, more.err, more.commands]).toStrictEqual([args, 2, [], [`error: kiln-gate: --version takes no other word (see: ${more.script} --help)`], []]);
+    }
+  });
+
   it("names in its usage the forms its hooks add", async () => {
     const fake = machine({
       sharedParents: [],
@@ -374,13 +399,14 @@ describe("run", () => {
       keep: { form: () => ({ why: "--keep comes alone", help: ["k"] }), run: async () => Promise.resolve(0) },
     });
     expect(await runs(fake, ["--help"])).toBe(0);
-    expect(fake.out.join("").split("\n").slice(0, 6)).toStrictEqual([
+    expect(fake.out.join("").split("\n").slice(0, 7)).toStrictEqual([
       `usage: ${fake.script} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`,
       `       ${fake.script} --heavy --first <grant> [--gpu] [--] <command> [<argument>...]   (see: 'kiln grant' --help)`,
       `       ${fake.script} --reserve <pid> --for <duration>`,
       `       ${fake.script} --mode show | --mode set <mode> | --mode clear`,
       `       ${fake.script} --keep ...   (see: ${fake.script} --keep --help)`,
-      `       ${fake.script} --help`,
+      `       ${fake.script} --help | -h`,
+      `       ${fake.script} --version`,
     ]);
   });
 
@@ -403,7 +429,9 @@ describe("run", () => {
   it("gives every usage refusal exit 2, nothing run, and one line in the one form, its hint the entry's --help", async () => {
     const refusals: readonly (readonly [readonly string[], Readonly<Record<string, string>>])[] = [
       [["--bogus", "true"], {}],
-      [["-h"], {}],
+      [["-x"], {}],
+      [["-h", "x"], {}],
+      [["--version", "x"], {}],
       [["true"], { KILN_CLASS: "quick" }],
       [["--light", "--help"], {}],
       [[], {}],

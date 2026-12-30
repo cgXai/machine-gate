@@ -57,6 +57,8 @@ const REFUSALS: readonly (readonly [readonly string[], Readonly<Record<string, s
   [["--reserve", "x", "--for", "1h"], {}],
   [["--reserve", "7", "--for", "5h"], {}],
   [["true"], { MACHINE_GATE_POLL: "0" }],
+  [["-h", "true"], {}],
+  [["--version", "true"], {}],
 ];
 
 /**
@@ -80,6 +82,17 @@ describe("the real entry", () => {
     const at = home();
     const ran = spawnSync("/bin/sh", [LAUNCHER, "--help"], { env: envAt(at), encoding: "utf8" });
     expect([ran.status, ran.stdout.split("\n")[0], ran.stderr, readdirSync(at)]).toStrictEqual([0, `usage: ${LAUNCHER} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`, "", []]);
+  });
+
+  it("prints for -h the usage --help prints, and for --version the version package.json holds, exit 0, nothing on stderr", () => {
+    const at = home();
+    const help = spawnSync("/bin/sh", [LAUNCHER, "--help"], { env: envAt(at), encoding: "utf8" });
+    const short = spawnSync("/bin/sh", [LAUNCHER, "-h"], { env: envAt(at), encoding: "utf8" });
+    const version = spawnSync("/bin/sh", [LAUNCHER, "--version"], { env: envAt(at), encoding: "utf8" });
+    const manifest: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    const held = typeof manifest === "object" && manifest !== null && "version" in manifest ? manifest.version : undefined;
+    expect([short.status, short.stdout, short.stderr, version.status, version.stdout, version.stderr, readdirSync(at)]).toStrictEqual([0, help.stdout, "", 0, `${String(held)}\n`, "", []]);
+    expect(typeof held).toBe("string");
   });
 
   it("refuses an unknown option in one line naming its usage, exit 2, nothing run and nothing made", () => {
@@ -119,6 +132,11 @@ describe("the real entry", () => {
     expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);
     const ran = spawnSync(process.execPath, [join(at, "dist", "cli", "bin.js"), "kiln", "--help"], { env: envAt(at), encoding: "utf8" });
     expect([ran.status, ran.stdout.split("\n")[0], ran.stderr]).toStrictEqual([0, usageLine("kiln"), ""]);
+    // The version from the manifest beside dist/, as an installed package holds it: one the repository's has not.
+    const manifest: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    writeFileSync(join(at, "package.json"), JSON.stringify(typeof manifest === "object" && manifest !== null ? { ...manifest, version: "7.6.5-built.2" } : {}));
+    const version = spawnSync(process.execPath, [join(at, "dist", "cli", "bin.js"), "kiln", "--version"], { env: envAt(at), encoding: "utf8" });
+    expect([version.status, version.stdout, version.stderr]).toStrictEqual([0, "7.6.5-built.2\n", ""]);
   }, BUILD_MS);
 
   it("loads before its guard only the line's writer, which loads only the escaper, every other module inside the try", () => {
@@ -126,7 +144,7 @@ describe("the real entry", () => {
     expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);
     const statics = (file: string): readonly string[] => [...readFileSync(file, "utf8").matchAll(/^import .* from "([^"]+)";$/gmu)].map((found) => found[1] ?? "");
     expect([statics(join(at, "dist", "cli", "bin.js")), statics(join(at, "dist", "cli", "fatal.js")), statics(join(at, "dist", "escaped.js"))]).toStrictEqual([
-      ["node:child_process", "node:crypto", "node:os", "./fatal.js"],
+      ["node:child_process", "node:fs", "node:crypto", "node:os", "./fatal.js"],
       ["../escaped.js"],
       [],
     ]);

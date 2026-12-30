@@ -18,6 +18,19 @@ import { PAUSE_ROOM_MS } from "../lock/places.ts";
 import { KEYS, loadSettings, passwdHome } from "../lock/settings.ts";
 import { sleepOrWake, type After } from "../lock/sleep.ts";
 
+/**
+ * The version a package manifest's text `text` holds: its `version`, a string.
+ * @throws {Error} when the text is no JSON object holding a string `version`, naming what it found.
+ */
+export function manifestVersion(text: string): string {
+  const manifest: unknown = JSON.parse(text);
+  const version: unknown = typeof manifest === "object" && manifest !== null && "version" in manifest ? manifest.version : undefined;
+  if (typeof version !== "string") {
+    throw new Error(`the package's manifest holds no version string (found: ${escaped(String(version), 80)})`);
+  }
+  return version;
+}
+
 /** The signals a run answers, each ending it as 128 plus its number. */
 export const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
@@ -66,6 +79,8 @@ export interface Process {
   readonly userInfo: () => { readonly homedir: string };
   /** The platform, as Node names it. */
   readonly platform: string;
+  /** The package's version (`manifestVersion` of its manifest), read only when asked; it throws when it cannot be read. */
+  readonly version: () => string;
   /** The Node program this process runs in, which runs the keeper too. */
   readonly execPath: string;
   /** The host's name. */
@@ -150,6 +165,7 @@ export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onSt
     uid: proc.uid,
     home: passwdHome(proc.userInfo),
     platform: proc.platform,
+    version: proc.version,
     host: proc.host,
     cwd: proc.cwd,
     now: proc.now,

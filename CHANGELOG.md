@@ -6,6 +6,11 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 
 ## [Unreleased]
 
+### Added
+
+- `machine-gate --version`, which prints the package's version whatever the settings hold, and `-h` as `--help`;
+  either among other words is refused, exit 2.
+
 ### Changed
 
 - The README plans Linux for 0.2.0: 0.1.0 is for macOS only.

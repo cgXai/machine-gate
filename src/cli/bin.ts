@@ -8,12 +8,13 @@
  */
 
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { constants, hostname, userInfo } from "node:os";
 import { cannotLoad } from "./fatal.ts";
 
 try {
-  const [{ main }, { identify }, { query }, { INERT_HOOKS }] = await Promise.all([import("./main.ts"), import("../lock/child.ts"), import("../lock/query.ts"), import("../lock/run.ts")]);
+  const [{ main, manifestVersion }, { identify }, { query }, { INERT_HOOKS }] = await Promise.all([import("./main.ts"), import("../lock/child.ts"), import("../lock/query.ts"), import("../lock/run.ts")]);
   process.exitCode = await main(
     {
       argv: process.argv.slice(2),
@@ -23,6 +24,8 @@ try {
       uid: process.getuid?.() ?? -1,
       userInfo: () => userInfo(),
       platform: process.platform,
+      // The manifest beside src/ in a clone, beside dist/ in an installed package: two levels above this file.
+      version: () => manifestVersion(readFileSync(new URL("../../package.json", import.meta.url), "utf8")),
       execPath: process.execPath,
       host: hostname(),
       cwd: process.cwd(),

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { alive, ioOf, KEEPER, main, SIGNALS, type Policy, type Process } from "../src/cli/main.ts";
+import { alive, ioOf, KEEPER, main, manifestVersion, SIGNALS, type Policy, type Process } from "../src/cli/main.ts";
 import { keptOf } from "../src/lock/keeper.ts";
 import { INERT_HOOKS } from "../src/lock/run.ts";
 import { wakeOf } from "../src/lock/sleep.ts";
@@ -75,6 +75,7 @@ function processOf(fake: Machine, args: readonly string[], over: Partial<Process
       return { homedir: fake.home };
     },
     platform: fake.io.platform,
+    version: fake.io.version,
     // No Node of the machine's: the keeper is only started here, never run.
     execPath: "/opt/test/node",
     host: fake.io.host,
@@ -345,3 +346,22 @@ describe("whether a process lives", () => {
   });
 });
 
+describe("manifestVersion", () => {
+  it("reads the version string of a manifest, and refuses one without, naming what it found, escaped", () => {
+    expect(manifestVersion('{"name": "x", "version": "1.2.3-rc.4"}')).toBe("1.2.3-rc.4");
+    const refusals = ['{"name": "x"}', '{"version": 3}', "null", '["version"]', '{"version": ["\\u001b[2J"]}'].map((text) => {
+      try {
+        return manifestVersion(text);
+      } catch (error: unknown) {
+        return error;
+      }
+    });
+    expect(refusals).toStrictEqual([
+      new Error("the package's manifest holds no version string (found: undefined)"),
+      new Error("the package's manifest holds no version string (found: 3)"),
+      new Error("the package's manifest holds no version string (found: undefined)"),
+      new Error("the package's manifest holds no version string (found: undefined)"),
+      new Error("the package's manifest holds no version string (found: \\u001b[2J)"),
+    ]);
+  });
+});
