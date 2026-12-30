@@ -82,33 +82,92 @@ function repositoryPage(): string {
 }
 
 describe("the links of the shipped Markdown files", () => {
-  const REPO = "https://example.org/owner/tool";
+  const REPO = "https://github.com/Owner/tool";
   const SHIPPED = ["CHANGELOG.md", "LICENSE-MIT", "README.md"];
+  /** The problems of `lines`, one case a line, in a README of the package above at version 1.2.3. */
+  const problems = (lines: readonly string[]): readonly string[] => linkProblems("README.md", lines.join("\n"), SHIPPED, REPO, "1.2.3");
 
-  it("pass a relative link to a shipped file, ./ or a fragment after it, a fragment alone, and an outside or tagged link", () => {
-    const text = ["[a](LICENSE-MIT) [b](./CHANGELOG.md#unreleased) [c](#usage)", "[d](https://other.org/x) [e](mailto:a@b.c)", `[f](${REPO}/blob/v1.2.3/CONTRIBUTING.md) [g](${REPO}/tree/v1.2.3/test) [h](${REPO}) [i](${REPO}/issues)`].join("\n");
-    expect(linkProblems("README.md", text, SHIPPED, REPO, "1.2.3")).toStrictEqual([]);
+  it("pass a shipped relative link, a fragment, an outside link, and a link into the repository's files at the tag in every spelling", () => {
+    expect(
+      problems([
+        "[a](LICENSE-MIT) [b](./CHANGELOG.md#unreleased) [c](#usage) [d](docs/../README.md) [e](README.md \"a title\")",
+        "[f](https://other.org/x) [g](mailto:a@b.c) [h](https://other.org/Owner/tool/blob/main/x) [i](https://github.com/other/tool/blob/main/x)",
+        `[j](${REPO}/blob/v1.2.3/CONTRIBUTING.md) [k](http://www.GitHub.com/owner/TOOL.git/tree/v1.2.3/test/) [l](https://raw.githubusercontent.com/owner/tool/v1.2.3/README.md)`,
+        `[m](${REPO}) [n](${REPO}/issues) [o](https://github.com:443/owner/tool/blob/v1.2.3/x)`,
+        `Bare, as a page turns it into a link: ${REPO}/blob/v1.2.3/x. Cloned: git clone ${REPO}.git`,
+      ]),
+    ).toStrictEqual([]);
   });
 
   it("refuse a relative link to a file the package does not ship, naming the file, its line and the target", () => {
-    expect(linkProblems("README.md", "x\nSee [CONTRIBUTING.md](CONTRIBUTING.md) and [t](./test/a.ts#L1).", SHIPPED, REPO, "1.2.3")).toStrictEqual([
+    expect(problems(["x", "See [CONTRIBUTING.md](CONTRIBUTING.md) and [t](./test/a.ts#L1).", "[u](../README.md) [v](/README.md)"])).toStrictEqual([
       "README.md:2: links CONTRIBUTING.md, which the package does not ship",
       "README.md:2: links ./test/a.ts#L1, which the package does not ship",
+      "README.md:3: links ../README.md, which the package does not ship",
+      "README.md:3: links /README.md, which the package does not ship",
     ]);
   });
 
-  it("refuse a link into the repository's files at another revision than the version's tag, or at none", () => {
-    expect(linkProblems("CHANGELOG.md", `[a](${REPO}/blob/main/A.md) [b](${REPO}/tree/v1.2.2/test) [c](${REPO}/blob)`, SHIPPED, REPO, "1.2.3")).toStrictEqual([
-      `CHANGELOG.md:1: links the repository at main, not at the tag v1.2.3: ${REPO}/blob/main/A.md`,
-      `CHANGELOG.md:1: links the repository at v1.2.2, not at the tag v1.2.3: ${REPO}/tree/v1.2.2/test`,
-      `CHANGELOG.md:1: links the repository at no revision, not at the tag v1.2.3: ${REPO}/blob`,
+  it("refuse a link into the repository's files at another revision than the version's tag, or at none, in every spelling", () => {
+    expect(
+      problems([
+        `[a](${REPO}/blob/main/A.md)`,
+        "[b](HTTPS://GITHUB.COM/OWNER/Tool/tree/v1.2.2/test)",
+        `[c](${REPO}/blob)`,
+        "[d](https://www.github.com/owner/tool.git/raw/main/x)",
+        `[e](${REPO}//blame//main/x)`,
+        `[f](${REPO}/%62lob/main/x)`,
+        "[g](https://raw.githubusercontent.com/OWNER/tool/main/x)",
+        `See ${REPO}/blob/main/y.`,
+        `[h](${REPO}/Blob/V1.2.3/x)`,
+        "[i](https://raw.githubusercontent.com/owner/tool/)",
+      ]),
+    ).toStrictEqual([
+      `README.md:1: links the repository at main, not at the tag v1.2.3: ${REPO}/blob/main/A.md`,
+      "README.md:2: links the repository at v1.2.2, not at the tag v1.2.3: HTTPS://GITHUB.COM/OWNER/Tool/tree/v1.2.2/test",
+      `README.md:3: links the repository at no revision, not at the tag v1.2.3: ${REPO}/blob`,
+      "README.md:4: links the repository at main, not at the tag v1.2.3: https://www.github.com/owner/tool.git/raw/main/x",
+      `README.md:5: links the repository at main, not at the tag v1.2.3: ${REPO}//blame//main/x`,
+      `README.md:6: links the repository at main, not at the tag v1.2.3: ${REPO}/%62lob/main/x`,
+      "README.md:7: links the repository at main, not at the tag v1.2.3: https://raw.githubusercontent.com/OWNER/tool/main/x",
+      `README.md:8: links the repository at main, not at the tag v1.2.3: ${REPO}/blob/main/y`,
+      `README.md:9: links the repository at V1.2.3, not at the tag v1.2.3: ${REPO}/Blob/V1.2.3/x`,
+      "README.md:10: links the repository at no revision, not at the tag v1.2.3: https://raw.githubusercontent.com/owner/tool/",
     ]);
   });
 
-  it("refuse a reference definition, indented up to three spaces, which they do not read", () => {
-    expect(linkProblems("README.md", "[a]: CONTRIBUTING.md\n   [b]: x\n    [c]: code", SHIPPED, REPO, "1.2.3")).toStrictEqual([
-      "README.md:1: a reference link, which this check does not read; write it inline: [a]: CONTRIBUTING.md",
-      "README.md:2: a reference link, which this check does not read; write it inline:    [b]: x",
+  it("refuse every form they do not read: a reference, HTML, an autolink, an unread target, a link it cannot parse, a repository link with a user, a port or an undecodable part", () => {
+    const unread = (line: number, form: string, text: string): string => `README.md:${String(line)}: ${form}, which this check does not read; write an inline link: ${text}`;
+    expect(
+      problems([
+        "[a]: CONTRIBUTING.md",
+        "   [b]: x",
+        "    [c]: code, indented four spaces",
+        '<a href="CONTRIBUTING.md">c</a>',
+        '<img alt="x" src="x.png">',
+        `<${REPO}/blob/main/x>`,
+        "[d](<x y>)",
+        "[e](x%20y) [f](x?y)",
+        `[g](https://user@github.com/owner/tool/blob/main/x)`,
+        "[h](https://github.com:8443/owner/tool/blob/main/x)",
+        `[i](${REPO}/blob/%E0%A4%A/x)`,
+        "[j](https://[x/y)",
+        "[k](https://:pw@github.com/owner/tool/blob/v1.2.3/x)",
+      ]),
+    ).toStrictEqual([
+      unread(1, "a reference link", "[a]: CONTRIBUTING.md"),
+      unread(2, "a reference link", "   [b]: x"),
+      unread(4, "an HTML link", '<a href="CONTRIBUTING.md">c</a>'),
+      unread(5, "an HTML link", '<img alt="x" src="x.png">'),
+      unread(6, "an autolink", `<${REPO}/blob/main/x>`),
+      unread(7, "a target in angle brackets or holding % or ?", "<x"),
+      unread(8, "a target in angle brackets or holding % or ?", "x%20y"),
+      unread(8, "a target in angle brackets or holding % or ?", "x?y"),
+      unread(9, "a repository link with a user or a port", "https://user@github.com/owner/tool/blob/main/x"),
+      unread(10, "a repository link with a user or a port", "https://github.com:8443/owner/tool/blob/main/x"),
+      unread(11, "a repository link it cannot decode", `${REPO}/blob/%E0%A4%A/x`),
+      unread(12, "a link it cannot parse", "https://[x/y"),
+      unread(13, "a repository link with a user or a port", "https://:pw@github.com/owner/tool/blob/v1.2.3/x"),
     ]);
   });
 
@@ -118,10 +177,10 @@ describe("the links of the shipped Markdown files", () => {
     const repository = repositoryPage();
     const version = field("version");
     expect([repository, typeof version]).toStrictEqual(["https://github.com/cgXai/machine-gate", "string"]);
-    const problems = ["README.md", "CHANGELOG.md"].flatMap((file) =>
-      linkProblems(file, readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), shipped, repository, String(version)),
-    );
-    expect(problems).toStrictEqual([]);
+    // Every Markdown file the package ships, from the one list of its files.
+    const markdown = shipped.filter((file) => file.endsWith(".md"));
+    const found = markdown.flatMap((file) => linkProblems(file, readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), shipped, repository, String(version)));
+    expect([markdown, found]).toStrictEqual([["CHANGELOG.md", "README.md"], []]);
   });
 });
 

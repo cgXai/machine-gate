@@ -2,14 +2,15 @@
  * The gate of the packed package's files: the unpacked tarball holds exactly the launcher, the manifest, the README,
  * the changelog, the licences and one built `dist/<x>.js` per source `src/<x>.ts` (`expectedFiles`), nothing missing
  * and nothing more, so that a source, a test, a map or a private file that would ship is refused before the package
- * is published; and every link of a shipped Markdown file resolves, a relative one to a shipped file and one into the
- * repository's files at the version's tag (`linkProblems`, held by the package's tests). The workflows run it on the
+ * is published; and in a shipped Markdown file, every relative link names a shipped file and every link into the
+ * repository's files names the version's tag, any other form of link refused (`linkProblems`, held by the package's
+ * tests; it checks neither fragments nor what the tag holds). The workflows run it on the
  * tarball they pack (`packCommand`, through `processIo`); its exit codes follow the tools' contract: 0 when the files
  * are exactly those, 1 when they are not or a directory cannot be read, 2 for a usage error.
  */
 
 import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { escaped } from "../src/escaped.ts";
 
 /** The files every package ships, whatever its sources: the launcher, the manifest, the README, the changelog, the licences. */
@@ -38,42 +39,123 @@ export function packProblems(shipped: readonly string[], sources: readonly strin
 /** An inline link's opening and target, `](target`, up to the target's first space or closing parenthesis. */
 const INLINE_LINK = /\]\([^)\s]*/gu;
 
-/** A reference definition, `[label]: target`, opening its line: a form the law does not read, so refused. */
-const REFERENCE_LINK = /^ {0,3}\[[^\]]+\]:/u;
+/**
+ * A URL a page turns into a link though no link syntax wraps it, up to a space or a character that closes a link or
+ * quotes it, never one an inline link (`](`) or an autolink (`<`) opens: those are read as such.
+ */
+const BARE_URL = /(?<!\]\(|<)\bhttps?:\/\/[^\s)>\]"'`]+/giu;
+
+/** What ends a sentence after a bare URL, which a page leaves out of the link. */
+const SENTENCE_END = /[.,;:!]+$/u;
+
+/** The forms of a line this law does not read, each refused with its name: links it would otherwise miss. */
+const UNREAD_FORMS: readonly (readonly [RegExp, string])[] = [
+  [/^ {0,3}\[[^\]]+\]:/u, "a reference link"],
+  [/<[a-z][^>]*\s(?:href|src)\s*=/iu, "an HTML link"],
+  [/<[a-z][a-z0-9+.-]*:[^>\s]*>/iu, "an autolink"],
+];
+
+/** A relative target this law does not read: in angle brackets, or holding an escape or a query it would have to undo. */
+const UNREAD_TARGET = /^<|[%?]/u;
 
 /** A target with a scheme (`https:`, `mailto:`), which points outside the package. */
 const SCHEME = /^[a-z][a-z0-9+.-]*:/iu;
 
+/** The pages of a repository that show its files at a revision, the revision the part after them. */
+const FILE_PAGES: readonly string[] = ["blob", "tree", "raw", "blame"];
+
+/** The host GitHub serves a repository's raw files from, the revision the part after the owner and the name. */
+const RAW_HOST = "raw.githubusercontent.com";
+
+/**
+ * Where the URL `target` points in the repository `repository` (its web address, `https://<host>/<owner>/<name>`):
+ * `outside` when it is another host or repository, `unread` with why when it cannot be parsed or names the repository in
+ * a form this law does not read, else the revision a page of its files names (`undefined` for none), or `page` for another page of it.
+ * Scheme, host and owner compare without case, `http` as `https`, `www.` and a name's `.git` dropped, each part of the
+ * path decoded and empty parts left out, so that no spelling of a link into the repository passes unchecked.
+ */
+function repositoryRevision(target: string, repository: string): { readonly kind: "outside" | "page" } | { readonly kind: "unread"; readonly why: string } | { readonly kind: "revision"; readonly revision: string | undefined } {
+  const home = new URL(repository);
+  const [owner = "", name = ""] = home.pathname.split("/").filter((part) => part !== "").map((part) => part.toLowerCase());
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    return { kind: "unread", why: "a link it cannot parse" };
+  }
+  const host = url.hostname.replace(/^www\./u, "");
+  const raw = host === RAW_HOST && home.hostname === "github.com";
+  if (!["http:", "https:"].includes(url.protocol) || (host !== home.hostname && !raw)) {
+    return { kind: "outside" };
+  }
+  let parts: readonly string[];
+  try {
+    parts = url.pathname.split("/").filter((part) => part !== "").map((part) => decodeURIComponent(part));
+  } catch {
+    return { kind: "unread", why: "a repository link it cannot decode" };
+  }
+  const [linkOwner = "", linkName = "", page = "", revision] = parts;
+  if (linkOwner.toLowerCase() !== owner || linkName.toLowerCase().replace(/\.git$/u, "") !== name) {
+    return { kind: "outside" };
+  }
+  if (url.username !== "" || url.password !== "" || url.port !== "") {
+    return { kind: "unread", why: "a repository link with a user or a port" };
+  }
+  if (raw) {
+    return { kind: "revision", revision: page === "" ? undefined : page };
+  }
+  return FILE_PAGES.includes(page.toLowerCase()) ? { kind: "revision", revision } : { kind: "page" };
+}
+
 /**
  * The problems of the links of the Markdown file `file`, whose text is `text`, in a package shipping `shipped`, one line
- * each in their order: a relative target (a fragment apart) that the package does not ship, which breaks on the
- * registry's page and in the installed package; a link into the repository `repository` (its `blob/` or `tree/`
- * pages) that names another revision than the tag `v<version>`, which would show other files than the version's; and
- * a reference definition, a form this law does not read. A target opening with `#` stays within the file.
+ * each in their order: a relative target (its fragment apart, its path normalized) that names no shipped file, which
+ * breaks in the installed package; a link or a bare URL into the files of the repository `repository` that names
+ * another revision than the tag `v<version>`, or none, in any spelling of the repository's address
+ * (`repositoryRevision`); and each form this law does not read (`UNREAD_FORMS`, `UNREAD_TARGET`, a repository link with
+ * a user, a port or a part it cannot decode), refused rather than passed. It does not check that a fragment names a
+ * heading, nor that a file exists at the tag; a target opening with `#` stays within the file.
  */
 export function linkProblems(file: string, text: string, shipped: readonly string[], repository: string, version: string): readonly string[] {
   const problems: string[] = [];
   for (const [index, line] of text.split("\n").entries()) {
     const at = `${file}:${String(index + 1)}`;
-    if (REFERENCE_LINK.test(line)) {
-      problems.push(`${at}: a reference link, which this check does not read; write it inline: ${escaped(line, 200)}`);
+    const unread = (form: string, shown: string): void => {
+      problems.push(`${at}: ${form}, which this check does not read; write an inline link: ${escaped(shown, 200)}`);
+    };
+    for (const [form, name] of UNREAD_FORMS) {
+      if (form.test(line)) {
+        unread(name, line);
+      }
     }
+    const into = (target: string): void => {
+      const where = repositoryRevision(target, repository);
+      if (where.kind === "unread") {
+        unread(where.why, target);
+      } else if (where.kind === "revision" && where.revision !== `v${version}`) {
+        problems.push(`${at}: links the repository at ${where.revision === undefined ? "no revision" : escaped(where.revision, 200)}, not at the tag v${escaped(version, 200)}: ${escaped(target, 200)}`);
+      }
+    };
     for (const match of line.matchAll(INLINE_LINK)) {
       const target = match[0].slice("](".length);
       if (target.startsWith("#")) {
         continue;
       }
       if (SCHEME.test(target)) {
-        const [kind, revision] = target.startsWith(`${repository}/`) ? target.slice(repository.length + 1).split("/") : [];
-        if ((kind === "blob" || kind === "tree") && revision !== `v${version}`) {
-          problems.push(`${at}: links the repository at ${revision === undefined ? "no revision" : escaped(revision, 200)}, not at the tag v${escaped(version, 200)}: ${escaped(target, 200)}`);
-        }
+        into(target);
         continue;
       }
-      const path = target.replace(/#.*$/u, "").replace(/^\.\//u, "");
+      if (UNREAD_TARGET.test(target)) {
+        unread("a target in angle brackets or holding % or ?", target);
+        continue;
+      }
+      const path = posix.normalize(target.replace(/#.*$/u, ""));
       if (!shipped.includes(path)) {
         problems.push(`${at}: links ${escaped(target, 200)}, which the package does not ship`);
       }
+    }
+    for (const match of line.matchAll(BARE_URL)) {
+      into(match[0].replace(SENTENCE_END, ""));
     }
   }
   return problems;
