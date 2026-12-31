@@ -104,7 +104,7 @@ function withoutCode(text: string): string {
   const kept = lines.map((line) => {
     const fence = FENCE.exec(line);
     const run = fence?.[1] ?? "";
-    // Stryker disable next-line StringLiteral: with no fence the run is empty, which neither opens nor closes one, so the words are never read and their default is never taken; equivalent.
+    // Stryker disable next-line StringLiteral: a fence's words always take part in its match, and with no fence the run is empty, which neither opens nor closes one, so the words are never read there and their default is never taken; equivalent.
     const info = fence?.[2] ?? "";
     if (open === undefined) {
       if (run !== "" && !(run.includes("`") && info.includes("`"))) {
