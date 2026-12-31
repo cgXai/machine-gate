@@ -100,7 +100,7 @@ export function fileText(file: string): FileText {
 
 /**
  * The text of a file, or `undefined` when there is none to read: absent or refused alike, for the readers where both
- * mean no value (a record the sweep passes over); a place, a threshold and the mode file read `fileText` instead.
+ * mean no value (a place's holder or child, a reaper's holder as it is released); a place, a threshold and the mode file read `fileText` instead.
  */
 export function readOptional(file: string): string | undefined {
   const read = fileText(file);

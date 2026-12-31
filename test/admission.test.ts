@@ -188,8 +188,8 @@ describe("ordered, with an urgent floor", () => {
   });
 
   /**
-   * The rule written once more, apart from `ordered`, in the form the private lock this package came from writes it
-   * (its `ordered`, from its urgent floor on): each ticket's key, compared field by field. Granted first, then aged,
+   * The rule written once more, apart from `ordered`, in a second form, written apart from the
+   * package's (an `ordered` from the urgent floor on): each ticket's key, compared field by field. Granted first, then aged,
    * then the rest by priority (a light run's its session's only at the floor or above, else the lowest), each tier by
    * arrival, then id by code units.
    */
@@ -201,7 +201,7 @@ describe("ordered, with an urgent floor", () => {
       if (NOW - one.enqueuedAt > policy.ageingMs) {
         return [1, 0, one.enqueuedAt, one.id];
       }
-      // The private lock's rule as it reads there: a session's own priority, the lowest when unlisted, and a light run
+      // The rule as this second form reads it: a session's own priority, the lowest when unlisted, and a light run
       // below the floor at the lowest; with no floor, every light run at the lowest.
       const own = policy.priorities.get(one.session) ?? policy.lowest;
       const priority = one.runClass === "light" && (policy.urgent === undefined || own < policy.urgent) ? policy.lowest : own;

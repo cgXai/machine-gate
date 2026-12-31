@@ -1,7 +1,7 @@
 /**
  * The packed package's file list (`../gates/pack.ts`): exactly the launcher, the manifest, the README, the changelog,
  * the licences and one built `dist/<x>.js` per `src/<x>.ts`, nothing missing and nothing more, so that a source, a
- * test or a private file that would ship is seen before the package is published; and the links of the shipped
+ * test or a file not meant to ship that would ship is seen before the package is published; and the links of the shipped
  * Markdown files, each resolving to a shipped file or into the repository at the version's tag.
  */
 
@@ -45,13 +45,13 @@ describe("the packed package's files", () => {
     expect(packProblems([...FIXED, "dist/escaped.js"], ["escaped.ts"])).toStrictEqual([]);
   });
 
-  it("name each file missing and each file more, a source, a test, a map or a private file among them", () => {
-    expect(packProblems(["machine-gate", "package.json", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "src/escaped.ts", "test/run.test.ts", "dist/escaped.js.map", "private/forbidden-words.txt"], ["escaped.ts", "lock/run.ts"])).toStrictEqual([
+  it("name each file missing and each file more, a source, a test, a map or a file not meant to ship among them", () => {
+    expect(packProblems(["machine-gate", "package.json", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "src/escaped.ts", "test/run.test.ts", "dist/escaped.js.map", "notes/unshipped.txt"], ["escaped.ts", "lock/run.ts"])).toStrictEqual([
       "missing: CHANGELOG.md",
       "missing: dist/escaped.js",
       "missing: dist/lock/run.js",
       "not expected: dist/escaped.js.map",
-      "not expected: private/forbidden-words.txt",
+      "not expected: notes/unshipped.txt",
       "not expected: src/escaped.ts",
       "not expected: test/run.test.ts",
     ]);

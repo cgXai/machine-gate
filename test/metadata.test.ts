@@ -33,7 +33,7 @@ describe("the package's metadata", () => {
       "0.1.0-alpha.1",
       [
         `> **Pre-alpha (${String(version)}): not for production.** macOS only; Linux is planned for 0.2.0.`,
-        "> Expect breaking changes before 0.1.0.",
+        "> Until 1.0, any release may break: see [Versioning](#versioning).",
         "> What is not done yet is listed under [Known limits](#known-limits).",
       ],
       ["## Known limits"],

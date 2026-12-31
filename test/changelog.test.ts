@@ -1,7 +1,8 @@
 /**
  * The changelog held to its gate (`gates/changelog.ts`): the real file has no problem and holds the package's version,
  * and each refusal of the gate is shown on a cheat, an inline changelog that breaks one rule; and the contributing
- * guide's Development section names exactly the development dependencies package.json holds.
+ * guide's Development section names exactly the development dependencies package.json holds; and the README and the
+ * changelog state what the package versions in one text, the same in both.
  */
 
 import { readFileSync } from "node:fs";
@@ -11,6 +12,23 @@ import { section } from "../gates/sections.ts";
 
 /** The changelog's text. */
 const TEXT = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+
+/** The README's text. */
+const README = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+
+/**
+ * What the package versions and what a release may break, as the README and the changelog both state it: written
+ * here, apart from either file, so that the test reads neither for its answer.
+ */
+const VERSIONING = [
+  "**What is versioned:** the command line (its options, its class words and its usage), the exit codes, the settings",
+  "file's keys, modes and rules, the `<prefix>` variables, and the log's events and fields. **What is not:** the files of",
+  "the store and of the places, which carry no format yet (planned for 0.1.0), and the modules of `dist/`, the run module",
+  "and its hooks included. **Until 1.0, any release, pre-releases included, may break what is versioned.** Each break is",
+  "an entry of the changelog that opens with **Breaking**, naming the option, key, variable, exit code or log field it",
+  "changes; that rule is held by review, not by a check.",
+  "",
+].join("\n");
 
 /** A changelog in its form: the base each cheat breaks in one place. */
 const GOOD = ["# Changelog", "", "Prose.", "", "## [Unreleased]", "", "### Added", "", "- a thing,", "  wrapped", "- another", "", "### Fixed", "", "- a fix", "", "## [0.10.0] - 2026-12-20", "", "### Added", "", "- x", "", "## [0.9.0-rc.1] - 2026-12-01", ""].join("\n");
@@ -170,6 +188,16 @@ describe("the changelog", () => {
   it("is shipped in the package", () => {
     const manifest: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect(typeof manifest === "object" && manifest !== null && "files" in manifest && Array.isArray(manifest.files) && manifest.files.includes("CHANGELOG.md")).toBe(true);
+  });
+});
+
+describe("what the package versions", () => {
+  it("is stated once, the README and the changelog holding the same text, and the README's banner pointing to it", () => {
+    expect([section(README, "versioning"), section(TEXT, "versioning"), README.split("\n")[3]]).toStrictEqual([
+      { text: VERSIONING },
+      { text: VERSIONING },
+      "> Until 1.0, any release may break: see [Versioning](#versioning).",
+    ]);
   });
 });
 

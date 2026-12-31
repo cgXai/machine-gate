@@ -12,7 +12,7 @@ import { escaped } from "../escaped.ts";
 import { spawnSync } from "node:child_process";
 
 /**
- * How long a reading the lock makes while a run may hold a place (`ps`, `sysctl`, `memory_pressure`, `df`, `lsof`) may
+ * How long a reading the lock makes while a run may hold a place (the queries of `readings.ts` and of `disturbers.ts`) may
  * take, in ms. One guard reading took 0.03 to 0.05 s of wall time on one Mac under load (2026-12-20, the
  * README's measure guard section), so the bound leaves a margin of about 200 times; a poll makes its readings one after
  * another, so a hung command delays the poll, and the signals it answers, by at most this bound per reading, unless the

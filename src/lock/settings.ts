@@ -10,7 +10,7 @@
  * file's directory; one under `~/` with no home reads as unset, the lock's own path apart, which is then refused.
  *
  * The file is found through the variable `SETTINGS_VARIABLE`, named with the default prefix since the prefix itself is
- * read from the file; else at the path the lock's entry passes (the private lock's own file); else at the per-user
+ * read from the file; else at the path an embedder's entry passes (`machine-gate`'s passes none); else at the per-user
  * default, `$XDG_CONFIG_HOME/machine-gate/settings`, else `~/.config/machine-gate/settings` (`userSettings`).
  *
  * Each threshold is a value here, which a file the settings name may override at each poll (`memory_floor_file` and
@@ -168,7 +168,7 @@ export const READ_TIMEOUT_MOST_S = 20;
 
 /**
  * The shortest a reading of the machine may be given, in milliseconds: one second, our choice. Each reading starts a
- * process (`vm_stat`, `ps`, `df` and the like), which under the load a lock exists for can take a large part of a
+ * process (`memory_pressure`, `sysctl`, `df` or `ps`), which under the load a lock exists for can take a large part of a
  * second, so that a shorter timeout would end readings that would have answered and hold every run on a failed one.
  */
 export const READ_TIMEOUT_LEAST_MS = 1000;

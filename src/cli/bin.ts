@@ -1,6 +1,6 @@
 /**
  * machine-gate's entry: wires the real process to `main` (`./main.ts`), the one file that reads the real clock, with no
- * hook of a private policy, its settings from the file the environment or the user's configuration names. The modules
+ * hooks, its settings from the file the environment or the user's configuration names. The modules
  * are loaded inside the `try`, so that one that cannot load (a file missing from an install) fails closed: one line and
  * exit 2, the command not run, never a stack trace; only that line's writer (`./fatal.ts`, which imports nothing but the
  * escaper) loads before it. The launcher runs it as `node bin.ts <entry> <word>...`, so

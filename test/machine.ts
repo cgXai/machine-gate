@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach } from "vitest";
 import type { Ticket } from "../src/lock/admission.ts";
-import { INERT_HOOKS, run, type Hooks, type Query, type RunIo, type Started } from "../src/lock/run.ts";
+import { INERT_HOOKS, run, type Hooks, type RunIo, type Started } from "../src/lock/run.ts";
 import { KEYS } from "../src/lock/settings.ts";
 import { ESCAPED_RANGES } from "../src/escaped.ts";
 
@@ -222,10 +222,6 @@ export interface Machine {
   readonly kept: Parameters<RunIo["keep"]>[0][];
   /** The io. */
   readonly io: RunIo;
-  /** Answers to the commands the machine does not know (the sweep's `ps` and `lsof`), and each such command asked. */
-  more: Query | undefined;
-  /** The commands asked of `more`. */
-  readonly asked: string[];
   /** The hooks its runs are given (`runs`). */
   readonly hooks: Hooks;
 }
@@ -273,8 +269,6 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
     end: () => undefined,
     childPid: CHILD,
     kept: [],
-    more: undefined,
-    asked: [],
     hooks,
     io: {
       get env() {
@@ -334,8 +328,8 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
         if (asked === JSON.stringify(SHARES_ARGS)) {
           return fake.readings.ps === undefined ? NOT_STARTED : { status: fake.readings.psStatus, stdout: fake.readings.ps, stderr: "" };
         }
-        fake.asked.push([command, ...args].join(" "));
-        return fake.more?.(command, args) ?? NOT_STARTED;
+        // A command the lock does not make fails the test that asked it, never answers.
+        throw new Error(`the fake machine knows no command ${[command, ...args].join(" ")}`);
       },
       alive: (pid) => fake.started.has(pid),
       identify: (pid, timeoutMs) => {
@@ -465,7 +459,7 @@ export function queued(fake: Machine, ticket: Ticket): void {
 /** The clock a fresh fake machine starts at, in ms. */
 export const START = 5_000_000;
 
-/** A fresh directory by its real path (macOS's temporary directory is behind a link, and a sweep compares real paths). */
+/** A fresh directory by its real path (macOS's temporary directory is behind a link, and a test that compares paths compares real ones). */
 export function realDir(prefix: string): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   dirs.push(dir);

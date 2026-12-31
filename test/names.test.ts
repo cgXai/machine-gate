@@ -74,7 +74,7 @@ describe("the exports the run ships", () => {
     const entry = join(dirname(RUN), "..", "cli", "main.ts");
     // The control: the walk reads the exports, and the entry names the run.
     expect([[...texts].some(([file, text]) => file.endsWith("run.ts") && exportsOf(file, text).includes("run")), identifiersOf(entry, readFileSync(entry, "utf8")).includes("run")]).toStrictEqual([true, true]);
-    // Every other shipped source reads them too (the private hooks' module, the entries): an export one of them uses is no test's alone.
+    // Every other shipped source reads them too (the entries, and any module only an embedder's hooks reach): an export one of them uses is no test's alone.
     const others = readdirSync(SRC, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".ts"))
       .map((file) => join(SRC, file))

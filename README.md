@@ -1,7 +1,7 @@
 # machine-gate
 
 > **Pre-alpha (0.1.0-alpha.1): not for production.** macOS only; Linux is planned for 0.2.0.
-> Expect breaking changes before 0.1.0.
+> Until 1.0, any release may break: see [Versioning](#versioning).
 > What is not done yet is listed under [Known limits](#known-limits).
 
 Starts a command only when the machine can take it.
@@ -51,7 +51,7 @@ Every start, wait and end is one JSON line in `log.jsonl` of the state directory
 path with `.state` added. A refusal (exit 2) is said on stderr only and writes no event of its own. Each line is
 appended outside the store's mutex so that a busy store drops none; a wait's record gives each reading it could not make
 as `null`, with why under `unread` (`"unread": {"memory": "memory_pressure could not start (ENOENT)"}`); a log that
-cannot be written is said once on stderr, and the run goes on. The log grows without bound (no rotation in 0.1): remove
+cannot be written is said once on stderr, and the run goes on. The log grows without bound (no rotation in 0.1.0): remove
 or rotate it yourself.
 
 ## Install
@@ -323,7 +323,7 @@ directory another account may write in, is refused before anything is read or wr
 make the lock's name there first; so is a link at one of the lock's places, its target left as it is. The places and the files the lock writes are for you alone
 (`0700` and `0600`), since they hold each run's command line. The default is under your own state directory, so that
 no other account takes part: our choice, because a per-user path needs no trust between accounts. Several accounts
-cannot share one lock (not supported in 0.1).
+cannot share one lock (not supported in 0.1.0).
 
 Each variable is the settings' prefix followed by its name; it overrides what the settings give. `SESSION` is a label
 only.
@@ -437,7 +437,17 @@ The package is a command, not a library: it ships no types and no module entry. 
 (`machine-gate/dist/lock/run.js`) takes hooks a program could give it (a sweep at each poll, a command of its own, a
 turn ahead of the queue, the priorities waiting runs are ranked by, which a `priorities_file` overrides); the
 `machine-gate` command runs with none.
-**Anything but the command is outside the package's versioning until 1.0**, and may change in any release.
+
+## Versioning
+
+<!-- versioning:begin -->
+**What is versioned:** the command line (its options, its class words and its usage), the exit codes, the settings
+file's keys, modes and rules, the `<prefix>` variables, and the log's events and fields. **What is not:** the files of
+the store and of the places, which carry no format yet (planned for 0.1.0), and the modules of `dist/`, the run module
+and its hooks included. **Until 1.0, any release, pre-releases included, may break what is versioned.** Each break is
+an entry of the changelog that opens with **Breaking**, naming the option, key, variable, exit code or log field it
+changes; that rule is held by review, not by a check.
+<!-- versioning:end -->
 
 ## Contributing
 

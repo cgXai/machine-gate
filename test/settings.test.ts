@@ -1178,14 +1178,14 @@ describe("the policy's keys", () => {
 
 /**
  * A shared machine's real settings file as one installation runs it (2026-12-25), its project's word replaced by
- * `foundry` and its apps' names by invented ones, every other character kept: a file written for the private lock this
- * package came from, which this package must read to the same values.
+ * `foundry`, its apps' names by invented ones and its opening comment by a generic one, every other character kept: a
+ * file written by hand for that machine, which this package must read to the same values.
  */
 const FOUNDRY_SETTINGS = [
-  "# The private lock's settings (src/lock/settings.ts reads them): the prefix of its environment variables, its",
-  "# thresholds, and the paths it read from its variables' defaults and /tmp files before it read a settings file,",
-  "# so that every session's environment and every file path works unchanged. A path is absolute, starts ~/, or is",
-  "# relative to this file's directory.",
+  "# A lock's settings (src/lock/settings.ts reads them): the prefix of its environment variables, its thresholds,",
+  "# and the paths of its files, so that every session's environment and every file path works unchanged. A path",
+  "# is absolute, starts ~/, or is relative to this file's directory.",
+  "#",
   "prefix = FOUNDRY_RUN_",
   "name = foundry-run",
   "lock = /tmp/foundry-run.lock",

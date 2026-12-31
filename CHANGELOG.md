@@ -1,8 +1,16 @@
 # Changelog
 
 Every notable change, in the form of [Keep a Changelog](https://keepachangelog.com), versions following
-[Semantic Versioning](https://semver.org). Before 0.1.0 a minor release may break: each such change is an entry that
-opens with **Breaking**, naming the option, key, variable, exit code or log field it changes.
+[Semantic Versioning](https://semver.org).
+
+<!-- versioning:begin -->
+**What is versioned:** the command line (its options, its class words and its usage), the exit codes, the settings
+file's keys, modes and rules, the `<prefix>` variables, and the log's events and fields. **What is not:** the files of
+the store and of the places, which carry no format yet (planned for 0.1.0), and the modules of `dist/`, the run module
+and its hooks included. **Until 1.0, any release, pre-releases included, may break what is versioned.** Each break is
+an entry of the changelog that opens with **Breaking**, naming the option, key, variable, exit code or log field it
+changes; that rule is held by review, not by a check.
+<!-- versioning:end -->
 
 ## [Unreleased]
 
@@ -18,6 +26,10 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 - The README plans Linux for 0.2.0: 0.1.0 is for macOS only.
 - The README says how a project's own install is called: `node_modules/.bin/machine-gate`, through `npx` or a
   package script.
+- The README and the changelog state in one text what the package versions (the command line, the exit codes, the
+  settings file, the variables and the log) and what not (the store's and the places' files, the modules of `dist/`),
+  and that until 1.0 any release, pre-releases included, may break it, where they said breaks stopped at 0.1.0; that
+  each break opens with **Breaking** is held by review.
 
 ### Fixed
 
@@ -41,6 +53,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   `pnpm mutants` included, and says that a mutant that times out counts as detected, is not listed and is not compared
   between runs, where it said that every check ran and that a timed-out mutant was counted apart.
 - `machine-gate --help` says that a command opening with a dash, not only with `--`, comes after a literal `--`.
+- The comments of the shipped modules name only the commands the lock runs (`memory_pressure`, `sysctl`, `df` and
+  `ps`, never `lsof` or `vm_stat`) and what the package holds, and tell of no code outside it.
 - `--reserve` leaves its keeper from an installed package: the built entry named `keeper.ts`, which the package
   does not ship, so no keeper ran and the reservation's entry stayed until a later run found its process gone.
 - The README links `CONTRIBUTING.md` in the repository at the version's tag: the package does not ship it, so the

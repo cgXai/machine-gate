@@ -11,8 +11,8 @@ import { spawnSync } from "node:child_process";
  * The largest pid a process can have on `platform`, so that a pid above it is read as no process, never asked: on
  * macOS, xnu's `PID_MAX` (99999, `bsd/sys/proc_internal.h`), above which its `ps` refuses with an error line ("process
  * id too large", exit 1), which reads unread and so alive, and a ticket or a place naming one would hold the lock for
- * good (observed 2026-12-24 on macOS 26.5.2 at 100000, 2^31 - 1 and 2^31, 99999 answered as no process; the probe is
- * kept with the series); on Linux, one below the kernel's `PID_MAX_LIMIT` (4194304 on 64 bits,
+ * good (observed 2026-12-24 on macOS 26.5.2 at 100000, 2^31 - 1 and 2^31, 99999 answered as no process); on
+ * Linux, one below the kernel's `PID_MAX_LIMIT` (4194304 on 64 bits,
  * `include/linux/threads.h`), the most `kernel.pid_max` may be set to, since the kernel gives pids below `pid_max`
  * (from its source, not measured), so that no live waiter there is ever refused; elsewhere, `pid_t`'s 2^31 - 1.
  */

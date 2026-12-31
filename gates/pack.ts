@@ -1,7 +1,7 @@
 /**
  * The gate of the packed package's files: the unpacked tarball holds exactly the launcher, the manifest, the README,
  * the changelog, the licences and one built `dist/<x>.js` per source `src/<x>.ts` (`expectedFiles`), nothing missing
- * and nothing more, so that a source, a test, a map or a private file that would ship is refused before the package
+ * and nothing more, so that a source, a test, a map or a file not meant to ship that would ship is refused before the package
  * is published; and in a shipped Markdown file, read whole, its code apart, every relative link names a shipped file and
  * every link or bare URL into the repository's files names the version's tag, any form of link it does not read refused
  * (`linkProblems`, held by the package's tests; it checks neither fragments nor what the tag holds). The workflows run it on the

@@ -2319,8 +2319,8 @@ describe("run, the checkout it is charged to", () => {
   it("takes a .git for a checkout's root only when it passes git's checks, a repository's directory or a gitdir: file naming one, and walks on past any other, for a ticket and a keep alike", async () => {
     const fake = machine();
     const top = join(realpathSync(dirname(fake.lock)), "tree");
-    // (a) A stray .git as this machine's Documents holds one: config, objects, refs, no HEAD (git calls it no repository).
-    const stray = join(top, "Documents");
+    // (a) A stray .git, as a parent directory may hold one: config, objects, refs, no HEAD (git calls it no repository).
+    const stray = join(top, "P");
     for (const name of ["objects", "refs", "fsmonitor--daemon"]) {
       mkdirSync(join(stray, ".git", name), { recursive: true });
     }
@@ -2976,7 +2976,7 @@ describe("run, the measure guard", () => {
       // The first sighting is kept: the guard reads no more once it has seen one.
       expect(fake.queries.filter((query) => query === LISTING)).toStrictEqual([LISTING, LISTING, LISTING, LISTING, LISTING]);
       // It only observes: no signal to any process, nor any command but its readings and the measured one.
-      expect([kill.mock.calls, fake.asked, fake.commands.map((started) => started.command)]).toStrictEqual([[], [], [["x"]]]);
+      expect([kill.mock.calls, fake.commands.map((started) => started.command)]).toStrictEqual([[], [["x"]]]);
       expect(existsSync(fake.lock)).toBe(false);
     } finally {
       kill.mockRestore();
