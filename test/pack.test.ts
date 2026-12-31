@@ -300,6 +300,24 @@ describe("the links of the shipped Markdown files", () => {
 
   it("read a fence whose words hold a line separator as a fence, as a page does, since only a line feed or a carriage return ends its line", () => {
     expect(problems(["```\u2028x", "[z](docs/c.md)", "```", "[y](docs/c.md)"])).toStrictEqual(["README.md:4: links docs/c.md, which the package does not ship"]);
+    // A closing run followed by a blank other than a space or a tab closes nothing on a page, so the page's own close
+    // after it ends the fence there, and the link after that is read: by the gate too.
+    for (const blank of ["\u00a0", "\u2028", "\u3000"]) {
+      expect(problems(["```", "code", `\`\`\`${blank}`, "```", "[z](docs/c.md)"])).toStrictEqual(["README.md:5: links docs/c.md, which the package does not ship"]);
+    }
+    expect(problems(["```", "code", "``` \t", "[z](docs/c.md)"])).toStrictEqual(["README.md:4: links docs/c.md, which the package does not ship"]);
+  });
+
+  it("read a link's target up to a space or an ASCII control character alone, as a page does, never at another blank", () => {
+    // A page keeps a no-break space, a line separator or an ideographic space inside the target, so it links to no
+    // shipped file; the line separator is shown escaped.
+    expect(["\u00a0", "\u2028", "\u3000"].map((blank) => problems([`[z](docs/guide.md${blank}x)`]))).toStrictEqual([
+      ["README.md:1: links docs/guide.md\u00a0x, which the package does not ship"],
+      ["README.md:1: links docs/guide.md\\u2028x, which the package does not ship"],
+      ["README.md:1: links docs/guide.md\u3000x, which the package does not ship"],
+    ]);
+    // A space, a tab and every other ASCII control character end it, and the shipped file before them is read.
+    expect(["[z](docs/guide.md \"t\")", "[z](docs/guide.md\t\"t\")", "[z](docs/guide.md\u007f)", "[z](docs/guide.md\u0001)"].map((line) => problems([line]))).toStrictEqual([[], [], [], []]);
   });
 
   it("hold in the README and the changelog the package ships, against its files and its version's tag", () => {

@@ -113,8 +113,9 @@ function withoutCode(text: string): string {
       }
       return line;
     }
-    // A run is one character repeated: one that holds the opening run is of its character and at least as long.
-    if (run.includes(open) && info.trim() === "") {
+    // A run is one character repeated: one that holds the opening run is of its character and at least as long. A closing
+    // run may be followed by spaces and tabs alone, as a page reads it: any other blank (a no-break space) closes nothing.
+    if (run.includes(open) && /^[ \t]*$/u.test(info)) {
       open = undefined;
     }
     return blank(line);
@@ -123,9 +124,9 @@ function withoutCode(text: string): string {
 }
 
 /**
- * The target of the inline link whose `](` ends at `from` in `text`, and where it ends: blanks and one line break
- * skipped first, then up to a blank or the parenthesis that closes the link, balanced parentheses kept, as a page reads
- * it; `angle` when it opens with `<`, which this law does not read.
+ * The target of the inline link whose `](` ends at `from` in `text`, and where it ends: spaces, tabs and one line break
+ * skipped first, then up to a space, an ASCII control character or the parenthesis that closes the link, balanced
+ * parentheses kept, as a page reads it; `angle` when it opens with `<`, which this law does not read.
  */
 function targetAt(text: string, from: number): { readonly start: number; readonly end: number; readonly angle: boolean } {
   const after = text.slice(from);
@@ -134,7 +135,8 @@ function targetAt(text: string, from: number): { readonly start: number; readonl
   let end = start;
   let depth = 0;
   for (const char of text.slice(start)) {
-    if (/\s/u.test(char) || (char === ")" && depth === 0)) {
+    // A space or an ASCII control character ends it, as a page reads it: a no-break space and the other blanks do not.
+    if (char <= " " || char === "\u007f" || (char === ")" && depth === 0)) {
       break;
     }
     if (char === "(") {
