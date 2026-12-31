@@ -86,6 +86,9 @@ describe("parseTicket", () => {
     }
     const granted: Ticket = { ...ticket("t2"), first: "grant-1" };
     expect(parseTicket(JSON.parse(JSON.stringify(granted)))).toStrictEqual(granted);
+    // A priority at either end of its range reads back as written.
+    const charges = [0, 100].map((priority) => ({ ...ticket("t4"), priority }));
+    expect(charges.map((one) => parseTicket(JSON.parse(JSON.stringify(one))))).toStrictEqual(charges);
   });
 
   it("takes back a ticket an earlier version wrote with its declaration, leaving out the field it does not know", () => {
@@ -127,6 +130,12 @@ describe("parseTicket", () => {
       [{ ...good, gpu: false }, "no valid GPU mark"],
       [{ ...good, gpu: "yes" }, "no valid GPU mark"],
       [{ ...good, gpu: 1 }, "no valid GPU mark"],
+      [{ ...good, priority: -1 }, "no valid priority"],
+      [{ ...good, priority: 101 }, "no valid priority"],
+      [{ ...good, priority: 1.5 }, "no valid priority"],
+      [{ ...good, priority: "80" }, "no valid priority"],
+      [{ ...good, priority: null }, "no valid priority"],
+      [{ ...good, priority: Number.NaN }, "no valid priority"],
       [{ ...good, gpu: null }, "no valid GPU mark"],
     ];
     expect(cases.map(([value]) => parseTicket(value))).toStrictEqual(cases.map(([, reason]) => reason));

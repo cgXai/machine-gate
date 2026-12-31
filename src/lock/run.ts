@@ -2,8 +2,8 @@
  * The lock's run: one process per command, which waits until the machine has room for the command's class, takes its
  * place, starts the command, keeps the place while it runs and gives it back when it ends. A place is a directory
  * made atomically (`places.ts`), the machine's readings come from its own tools (`readings.ts`), and:
- * - a queue: waiting runs take their turn by priority and ageing (`admission.ts`'s `ordered`), heavy runs for the lock
- *   and light runs, by arrival alone, for the slots, instead of whoever polls first; a ticket whose waiter is gone is
+ * - a queue: waiting runs take their turn by priority and ageing (`admission.ts`'s `ordered`), each charged by its
+ *   own settings on its ticket, heavy runs for the lock and light runs, by arrival unless urgent, for the slots, instead of whoever polls first; a ticket whose waiter is gone is
  *   removed by the next run that reads the queue;
  * - the child's identity in its place (`child`), so that a place whose supervisor crashed stays held while its child
  *   lives (the orphan rule), said in the log;
@@ -49,7 +49,7 @@ import { escaped, wordsOf } from "../escaped.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { ordered, type Policy, type RunClass, type Ticket } from "./admission.ts";
+import { chargeOf, countAhead, type Policy, type RunClass, type Ticket } from "./admission.ts";
 import { livesBy, type Child, type Reading } from "./child.ts";
 import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
@@ -415,6 +415,9 @@ function usageOf(script: string, classVariable: string, hooks: Hooks): string {
  * their order for every shorter wait.
  */
 export const AGEING_MS = 3 * 3_600_000;
+
+/** The priority of a run its priorities do not charge, and of a ticket that carries none. */
+const LOWEST = 0;
 
 /** How long a holder of the store's mutex may block it, in ms. */
 export const MUTEX_MS = 10_000;
@@ -1184,9 +1187,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       }
     }
     return store.change((snapshot, edit) => {
-      edit.enqueue(ticket);
-      enqueued = true;
       const loaded = prioritiesNow();
+      // Charged by this run's own priorities as they read at this poll, and written so: every other run reads this
+      // charge from the ticket, never from its own file, so that all of them order the queue alike (`admission.ts`). A
+      // prefix added after the ticket was written raises it at the next poll.
+      const written: Ticket = { ...ticket, priority: chargeOf(loaded.charge(ticket.session)?.priority, runClass, LOWEST, settings.urgentFloor) };
+      edit.enqueue(written);
+      enqueued = true;
       if (loaded.said !== saidPriorities) {
         saidPriorities = loaded.said;
         if (loaded.said !== undefined) {
@@ -1215,21 +1222,11 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         }
         return !released;
       });
-      // Each ticket charged now, by the priorities as they read at this poll: a prefix added after a ticket was
-      // written raises it at the next poll. A ticket written charged, before tickets were
-      // written as asked, is its own prefix, and so keeps its entry.
-      const chargedNow = new Map<string, number>();
-      for (const queued of [...live, ticket]) {
-        const found = loaded.charge(queued.session);
-        if (found !== undefined) {
-          chargedNow.set(queued.session, found.priority);
-        }
-      }
-      const policy: Policy = { priorities: chargedNow, lowest: 0, ageingMs: AGEING_MS, ...(settings.urgentFloor === undefined ? {} : { urgent: settings.urgentFloor }) };
+      const policy: Policy = { lowest: LOWEST, ageingMs: AGEING_MS };
       // A GPU ticket cannot go while another run holds the GPU slot: it holds no run back meanwhile,
       // where a GPU run that finds the place held waits holding nothing. Its limit: GPU tickets are ranked within their
       // class only, so a heavy GPU ticket may wait while light GPU runs take the GPU in turn.
-      return live.filter((queued) => queued.runClass === runClass && !(queued.gpu === true && gpuHeld) && ordered([queued, ticket], policy, io.now())[0] === queued).length;
+      return countAhead(live, written, policy, io.now(), gpuHeld);
     });
   };
 

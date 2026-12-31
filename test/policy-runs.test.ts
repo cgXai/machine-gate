@@ -155,12 +155,36 @@ describe("the priorities file", () => {
   it("ranks a heavy run behind a later one charged higher, read again at every poll", async () => {
     const { fake, file } = ranked('{"/w/high": 80, "/w/low": 20}');
     fake.env["KILN_SESSION"] = "/w/low-2";
-    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1 }));
+    // Charged by its own run, as that run's settings read: 80.
+    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1, priority: 80 }));
     fake.steps.push(() => {
       writeFileSync(file, '{"/w/high": 80, "/w/low": 90}');
     });
     expect(await runs(fake, ["--heavy", "x"])).toBe(0);
     expect([fake.err, fake.sleeps.length, records(fake, "started").map((record) => record["session"])]).toStrictEqual([[`kiln-gate: waiting, heavy (1 queued ahead, ${rest(30)})`], 1, ["/w/low"]]);
+  });
+
+  it("charges another run's ticket as that run wrote it, never by this run's file, so that two runs never each rank the other first", async () => {
+    // This run's file would put the later run at 80; that run's own settings gave it 0, and its ticket says so.
+    const { fake } = ranked('{"/w/high": 80}');
+    fake.env["KILN_SESSION"] = "/w/low";
+    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1, priority: 0 }));
+    fake.steps.push(() => {
+      rmSync(join(fake.state, "queue", "high.json"));
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([fake.err, fake.sleeps.length]).toStrictEqual([[], 0]);
+  });
+
+  it("puts this run behind a later ticket its own run charged higher, though this run's file charges it at nothing", async () => {
+    const { fake } = ranked("{}");
+    fake.env["KILN_SESSION"] = "/w/low";
+    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1, priority: 80 }));
+    fake.steps.push(() => {
+      rmSync(join(fake.state, "queue", "high.json"));
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([fake.err, fake.sleeps.length]).toStrictEqual([[`kiln-gate: waiting, heavy (1 queued ahead, ${rest(30)})`], 1]);
   });
 
   it("says a malformed file once, naming its line, and ranks every run alike: the earlier goes first", async () => {

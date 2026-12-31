@@ -12,18 +12,22 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   said in one line, exit 1), and `-h` as `--help`; either among other words is refused, exit 2.
 
 ### Changed
+
 - A started command is passed `TERM` and `HUP` sent to `machine-gate`, and ends by them with its own code, where
   `machine-gate` passed no signal on and waited for the command to end; `INT` is still not passed on.
-
 - The README plans Linux for 0.2.0: 0.1.0 is for macOS only.
 - The README says how a project's own install is called: `node_modules/.bin/machine-gate`, through `npx` or a
   package script.
 
 ### Fixed
+
+- Runs given different priorities files or urgent floors on one lock agree on one order: each run writes on its
+  ticket the priority its own settings charge it at, and every run orders the queue from the tickets alone, where each
+  charged every ticket by its own table and two runs could each count the other ahead, both waiting up to 3 hours.
+  Runs of different versions on one lock are not supported before 1.0.
 - The README says that a command's own 2 is passed on and reads as a refusal does, told apart by the refusal's
   `error:` line and the log, where it said that in a run 2 always means the command was not run; its exit codes are
   written from the code's one table.
-
 - `machine-gate --help` says that a command opening with a dash, not only with `--`, comes after a literal `--`.
 - `--reserve` leaves its keeper from an installed package: the built entry named `keeper.ts`, which the package
   does not ship, so no keeper ran and the reservation's entry stayed until a later run found its process gone.

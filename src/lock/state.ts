@@ -102,6 +102,9 @@ export class StateError extends Error {
   }
 }
 
+/** The highest priority a ticket carries, as a priorities file's entry is at most (`policy-files.ts`). */
+const PRIORITY_MOST = 100;
+
 /** The run classes, to check a parsed class against. */
 const CLASSES: readonly RunClass[] = ["light", "heavy", "measure"];
 
@@ -157,6 +160,10 @@ export function parseTicket(value: unknown, most = PID_MOST): Ticket | string {
   if (gpu !== undefined && gpu !== true) {
     return "no valid GPU mark";
   }
+  const { priority } = value;
+  if (priority !== undefined && !(Number.isSafeInteger(priority) && atLeast(priority, 0) && priority <= PRIORITY_MOST)) {
+    return "no valid priority";
+  }
   if (!isRecord(waiter) || typeof waiter["host"] !== "string" || waiter["host"] === "" || !Number.isSafeInteger(waiter["pid"]) || !atLeast(waiter["pid"], 1) || waiter["pid"] > most || typeof waiter["started"] !== "string" || waiter["started"] === "") {
     return "no valid waiter";
   }
@@ -168,6 +175,7 @@ export function parseTicket(value: unknown, most = PID_MOST): Ticket | string {
     waiter: { host: waiter["host"], pid: waiter["pid"], started: waiter["started"] },
     ...(first === undefined ? {} : { first }),
     ...(gpu === undefined ? {} : { gpu }),
+    ...(priority === undefined ? {} : { priority }),
   };
 }
 

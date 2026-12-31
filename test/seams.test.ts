@@ -189,8 +189,8 @@ describe("a run given a priorities' hook", () => {
   it("lets a waiting run of higher priority go first, logs its own run as of the lowest, and says the hook's flaw once", async () => {
     const fake = machine({ sharedParents: [], priorities: () => prioritiesOf("the priorities file is not JSON") });
     fake.started.set(55, "start 55");
-    // Queued after this run, so that only its priority puts it ahead.
-    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1 }));
+    // Queued after this run, so that only its priority puts it ahead: 5, as its own run charges it under the same hook.
+    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1, priority: 5 }));
     fake.steps.push(() => undefined);
     fake.steps.push(() => {
       rmSync(join(fake.state, "queue", "first.json"));
@@ -205,7 +205,7 @@ describe("a run given a priorities' hook", () => {
     const flaws = ["the priorities file is not JSON", "the priorities file is not JSON", undefined, undefined];
     const fake = machine({ sharedParents: [], priorities: () => prioritiesOf(flaws.shift()) });
     fake.started.set(55, "start 55");
-    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1 }));
+    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1, priority: 5 }));
     fake.steps.push(() => undefined);
     fake.steps.push(() => undefined);
     fake.steps.push(() => {

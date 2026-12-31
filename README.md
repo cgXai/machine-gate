@@ -108,8 +108,9 @@ whatever the settings hold. Any other word opening with a dash before the comman
 | `--heavy` | the light runs; one heavy run at a time | full test suites, large builds, mutation testing |
 | `--measure` | nothing: it takes the place heavy runs take, so it waits until no heavy and no light run is going | benchmarks and timings that need a quiet machine |
 
-- **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless a
-  priorities file ranks them (`priorities_file`, below). A light or heavy run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
+- **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless
+  priorities rank them (`priorities_file`, below): each run is charged by its own settings and writes its charge on its
+  ticket, and every run orders the queue from the tickets alone. A light or heavy run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
   the later one may start first. A run whose waiting process has died is removed from the queue by the next run that reads it.
 - **A waiting measure holds back new runs.** While a measure waits, no new light or heavy run starts, so the machine
   drains for it.
@@ -279,7 +280,10 @@ that turns bad while runs wait is said once, on stderr, with its own file and li
   number from 0 to 100 (no sign, point, exponent or leading zero), as `{ "/work/alpha": 80, "/work/beta-": 20 }`. A
   run is charged to the longest key its session (its checkout, or its `<prefix>SESSION`) starts with, at its end, at a `-`
   or a `/`, or anywhere when the key itself ends in one of them, so that `/work/alpha2` is never charged to `/work/alpha`. Heavy runs then go by priority, then
-  arrival; light runs still by arrival alone. A missing, unreadable or malformed table is said once and ranks every
+  arrival; light runs by arrival alone, unless urgent (`urgent_floor`). A run is charged by its own table, which a
+  run given another table reads from its ticket: two runs given different tables, or one edited while they wait, still
+  agree on one order. Runs of different versions on one lock are not supported before 1.0: an older version charges
+  every ticket by its own table. A missing, unreadable or malformed table is said once and ranks every
   run alike: a bad table only drops the order, it never stops a run. A table with a negative or fractional priority is
   malformed, so one carried over from another tool is checked against this range first.
 - `urgent_floor`: a light run charged at this priority or above ranks by its priority ahead of the light runs taken
