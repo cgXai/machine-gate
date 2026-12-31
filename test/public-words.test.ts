@@ -70,6 +70,12 @@ describe("the refused words", () => {
     expect(wordProblems(texts)).toStrictEqual([]);
   });
 
+  it("are read as a phrase across any run of spaces or tabs, but never across a word's other letters before a line break", () => {
+    const [first, second] = TWO.split(" ");
+    const texts = new Map([["notes.txt", `${String(first)}  ${String(second)}\n${String(first)} \t ${String(second)}\n${String(first)}ory\n${String(second)}\n`]]);
+    expect(wordProblems(texts)).toStrictEqual([`notes.txt:1: holds "${String(first)}  ${String(second)}"`, `notes.txt:2: holds "${String(first)} \t ${String(second)}"`]);
+  });
+
   it("are read in a file of another kind whole, its code and its quotes included", () => {
     expect(wordProblems(new Map([["machine-gate", `#!/bin/sh\nexec node x # ${ONE}\n`], ["package.json", `{\n  "description": "${ONE}"\n}\n`]]))).toStrictEqual([
       `machine-gate:2: holds "${ONE}"`,
@@ -85,6 +91,24 @@ describe("the refused words", () => {
         { text: "/* z */", line: 2 },
       ],
       [{ text: "one\ntwo", line: 1 }],
+    ]);
+  });
+
+  it("join into one piece only line comments on lines that follow one another, indented alike or not: never a block comment, never across code", () => {
+    expect([
+      piecesOf("f.ts", "/* z */\n// y"),
+      piecesOf("g.ts", "// a\nx.b\n// c"),
+      piecesOf("h.ts", "  // a\n    // b\n\t// c"),
+    ]).toStrictEqual([
+      [
+        { text: "/* z */", line: 1 },
+        { text: "// y", line: 2 },
+      ],
+      [
+        { text: "// a", line: 1 },
+        { text: "// c", line: 3 },
+      ],
+      [{ text: "// a\n    // b\n\t// c", line: 1 }],
     ]);
   });
 });
@@ -106,6 +130,24 @@ describe("the tree's walk", () => {
       expect(treeFiles(root, /^skip(?:\/|$)/u)).toStrictEqual(["c.md", "keep/inner/b.ts", "link.md"]);
     } finally {
       chmodSync(join(root, "skip"), 0o700);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("gives its files sorted by path whatever order the folder lists them in: a folder's files before or after a file its name opens", () => {
+    const root = mkdtempSync(join(tmpdir(), "walk-"));
+    try {
+      // Each pair sorts the other way from how a walk meets it in name order: `a/x` after `a.txt`, `b/x` before `b0`,
+      // so that a walk in name order or its reverse leaves one pair out of order unless the result is sorted.
+      for (const name of ["a", "b", "c", "d"]) {
+        mkdirSync(join(root, name));
+        writeFileSync(join(root, name, "x"), "");
+      }
+      for (const name of ["a.txt", "b0", "c.txt", "d0"]) {
+        writeFileSync(join(root, name), "");
+      }
+      expect(treeFiles(root, /^$/u)).toStrictEqual(["a.txt", "a/x", "b/x", "b0", "c.txt", "c/x", "d/x", "d0"]);
+    } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
