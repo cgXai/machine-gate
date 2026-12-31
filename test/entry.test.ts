@@ -116,10 +116,12 @@ describe("the real entry", () => {
       const hint = /\(see: (.+)\)\n$/u.exec(ran.stderr)?.[1] ?? "";
       // Run as a user runs it: by a shell, from another directory.
       const again = spawnSync("/bin/sh", ["-c", hint], { cwd: at, env: envAt(at), encoding: "utf8" });
-      return [args.join(" "), ran.status, ran.stderr.split("\n").length, again.status, again.stdout.split("\n")[0]];
+      // The hint is found, else the line that holds none is shown whole: a shell given no hint runs nothing and
+      // exits 0, which alone would read as a hint followed.
+      return [args.join(" "), ran.status, ran.stderr.split("\n").length, hint === "" ? ran.stderr : hint, again.status, again.stdout.split("\n")[0]];
     });
     const usage = `usage: ${LAUNCHER} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`;
-    expect(followed).toStrictEqual(REFUSALS.map(([args]) => [args.join(" "), 2, 2, 0, usage]));
+    expect(followed).toStrictEqual(REFUSALS.map(([args]) => [args.join(" "), 2, 2, `${LAUNCHER} --help`, 0, usage]));
     // Each refusal starts the launcher twice: once refused, once as its hint says.
   }, REFUSALS.length * 2 * START_MS);
 
