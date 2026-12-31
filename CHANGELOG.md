@@ -20,6 +20,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 ### Fixed
 
 - `machine-gate --help` says that a command opening with a dash, not only with `--`, comes after a literal `--`.
+- `--reserve` leaves its keeper from an installed package: the built entry named `keeper.ts`, which the package
+  does not ship, so no keeper ran and the reservation's entry stayed until a later run found its process gone.
 - The README links `CONTRIBUTING.md` in the repository at the version's tag: the package does not ship it, so the
   relative link broke in the installed package.
 - The README gives the log's path as `log.jsonl` of the state directory, `state_dir` or the store beside a lock

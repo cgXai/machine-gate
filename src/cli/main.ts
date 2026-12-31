@@ -8,6 +8,7 @@
 
 import type { SpawnOptions } from "node:child_process";
 import type { EventEmitter } from "node:events";
+import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { escaped, wordsOf } from "../escaped.ts";
 import { CAUSE_SHOWN, lastResort } from "./fatal.ts";
@@ -34,8 +35,11 @@ export function manifestVersion(text: string): string {
 /** The signals a run answers, each ending it as 128 plus its number. */
 export const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-/** A reservation's keeper's entry (`keeper.ts`), run by this process's own Node, detached (`keep`). */
-export const KEEPER = fileURLToPath(new URL("keeper.ts", import.meta.url));
+/**
+ * A reservation's keeper's entry, beside this module and of its own kind (`keeper.ts` from the sources, `keeper.js`
+ * from the built package, which ships no `.ts`), run by this process's own Node, detached (`keep`).
+ */
+export const KEEPER = fileURLToPath(new URL(`keeper${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
 
 /**
  * The keeper's whole environment: only the system's directories on its PATH and the C locale, so that nothing of the

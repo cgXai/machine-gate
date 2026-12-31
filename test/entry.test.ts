@@ -5,7 +5,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, type FSWatcher, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,6 +68,13 @@ const REFUSALS: readonly (readonly [readonly string[], Readonly<Record<string, s
  * the slowest.
  */
 const BUILD_MS = 10_000;
+
+/**
+ * The time a keeper may take to see its reserved process end and remove the entry, in ms: a start of the built entry
+ * (`START_MS`), the keeper's own start, and its polls of 0.1 s (the test's settings) with a `ps` each. Not measured
+ * yet; 5000 ms holds the start bound and about forty polls.
+ */
+const KEEPER_MS = 5000;
 
 /**
  * The time one start of the real launcher may take, in ms, under a loaded runner: a start is a shell, Node and the
@@ -138,6 +145,40 @@ describe("the real entry", () => {
     const version = spawnSync(process.execPath, [join(at, "dist", "cli", "bin.js"), "kiln", "--version"], { env: envAt(at), encoding: "utf8" });
     expect([version.status, version.stdout, version.stderr]).toStrictEqual([0, "7.6.5-built.2\n", ""]);
   }, BUILD_MS);
+
+  it("leaves from the built package a reservation's keeper, which removes the entry once the reserved process ends", async () => {
+    const at = home();
+    expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);
+    const settings = join(at, "settings");
+    writeFileSync(settings, `lock = ${join(at, "lock")}\nstate_dir = ${join(at, "state")}\nmemory_floor = 0\nload_ceiling = off\ndisk_floor = 0\npoll = 0.1\n`);
+    const reserver = spawn("sleep", ["30"]);
+    const reserverEnded = new Promise((done) => reserver.once("exit", done));
+    let watcher: FSWatcher | undefined;
+    try {
+      const pid = String(reserver.pid ?? 0);
+      const ran = spawnSync(process.execPath, [join(at, "dist", "cli", "bin.js"), "kiln", "--reserve", pid, "--for", "1h"], { env: { ...envAt(at), MACHINE_GATE_SETTINGS: settings }, encoding: "utf8" });
+      const room = join(at, "lock.measure");
+      const entry = join(room, pid);
+      // Its one line names the pid; its two times are the clock's.
+      expect([ran.status, ran.stdout, ran.stderr.startsWith(`machine-gate: reserved for pid ${pid} from `), ran.stderr.split("\n").length, existsSync(entry)]).toStrictEqual([0, "", true, 2, true]);
+      // The entry's removal, seen as the room changes: no timer, the test's own timeout bounds the wait.
+      const removed = new Promise<void>((done) => {
+        watcher = watch(room, () => {
+          if (!existsSync(entry)) {
+            done();
+          }
+        });
+      });
+      reserver.kill("SIGKILL");
+      await reserverEnded;
+      await removed;
+      expect(existsSync(entry)).toBe(false);
+    } finally {
+      // Ended whatever the test did: the keeper then ends with the reservation it keeps.
+      watcher?.close();
+      reserver.kill("SIGKILL");
+    }
+  }, BUILD_MS + KEEPER_MS);
 
   it("loads before its guard only the line's writer, which loads only the escaper, every other module inside the try", () => {
     const at = home();
