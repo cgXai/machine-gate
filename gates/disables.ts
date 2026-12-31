@@ -109,6 +109,15 @@ function keyOf(one: { readonly file: string; readonly mutators: string; readonly
 }
 
 /**
+ * Whether the comment `one` is listed in `entries`: an entry of its file with its mutators and reason. A comment in a
+ * refused form, which names no mutators, is listed nowhere.
+ */
+export function listedIn(one: Disable, entries: readonly Entry[]): boolean {
+  const { mutators } = one;
+  return mutators !== undefined && entries.some((entry) => keyOf(entry) === keyOf({ file: one.file, mutators, reason: one.reason }));
+}
+
+/**
  * What is wrong between the comments `found` and the two registers: a refused form, a comment listed in neither or in
  * both, an entry listed twice, and an entry no comment answers; each one line, in that order, empty when all agree.
  */

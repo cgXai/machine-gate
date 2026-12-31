@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import config from "../vitest.config.ts";
-import { disablesOf, problemsOf, registerOf, scopeProblems, type Entry } from "../gates/disables.ts";
+import { disablesOf, listedIn, problemsOf, registerOf, scopeProblems, type Entry } from "../gates/disables.ts";
 
 /** The package's root, the directory every path of the registers starts from. */
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -51,6 +51,18 @@ describe("the disable comments", () => {
     // The control: something is included and excluded, so that the comparison compares.
     expect(include.length > 0 && exclude.length > 0 && globs.length > 0).toBe(true);
     expect(scopeProblems(include, exclude, globs, register("proof-bypasses.txt"))).toStrictEqual([]);
+  });
+
+  it("are listed when an entry names their file, mutators and reason, and a refused form never", () => {
+    const entries: readonly Entry[] = [{ file: "a.ts", mutators: "Regex", reason: "why" }];
+    expect([
+      listedIn({ file: "a.ts", line: 1, mutators: "Regex", reason: "why" }, entries),
+      listedIn({ file: "b.ts", line: 1, mutators: "Regex", reason: "why" }, entries),
+      listedIn({ file: "a.ts", line: 1, mutators: "StringLiteral", reason: "why" }, entries),
+      listedIn({ file: "a.ts", line: 1, mutators: "Regex", reason: "another" }, entries),
+      listedIn({ file: "a.ts", line: 1, mutators: undefined, reason: "why" }, [...entries, { file: "a.ts", mutators: "*", reason: "why" }]),
+      listedIn({ file: "a.ts", line: 1, mutators: "Regex", reason: "why" }, []),
+    ]).toStrictEqual([true, false, false, false, false, false]);
   });
 
   it("are read in the one form, its mutators and reason, and a line apart", () => {

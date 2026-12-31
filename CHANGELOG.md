@@ -32,6 +32,14 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 - The README says that a command's own 2 is passed on and reads as a refusal does, told apart by the refusal's
   `error:` line and the log, where it said that in a run 2 always means the command was not run; its exit codes are
   written from the code's one table.
+- The register gate of the mutants left alive (`gates/survivors.ts`) fails on a mutant whose run crashed or did not
+  end, and on an ignored one with no disable comment on the line before it that names its mutator and that
+  `mutants-equivalent.txt` or `proof-bypasses.txt` lists, each in a `not judged:` line whatever the register says,
+  where it passed every mutant but those that survived or that no test reaches; its doc and usage say that a mutant
+  that timed out counts as detected and is not listed.
+- `CONTRIBUTING.md` names the steps `pnpm check` runs and what CI runs besides, the register gate after
+  `pnpm mutants` included, and says that a mutant that times out counts as detected, is not listed and is not compared
+  between runs, where it said that every check ran and that a timed-out mutant was counted apart.
 - `machine-gate --help` says that a command opening with a dash, not only with `--`, comes after a literal `--`.
 - `--reserve` leaves its keeper from an installed package: the built entry named `keeper.ts`, which the package
   does not ship, so no keeper ran and the reservation's entry stayed until a later run found its process gone.

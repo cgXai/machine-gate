@@ -1,20 +1,48 @@
 /**
  * The gate of the register of the mutants left alive: `mutants-survived.txt` lists exactly the mutants the mutation
- * run's JSON report (Stryker's `json` reporter) leaves alive, survived or reached by no test, each as many times as the
- * run has it (`registerProblems`), so that a limit the register declares is held by the run: a survivor it does not
- * list, or one it lists that the run killed, fails the job. The workflows run it after the mutation tests
- * (`survivorsCommand`, through `processIo`); its exit codes follow the tools' contract: 0 when the register is exact, 1
- * when it is not or a file cannot be read, 2 for a usage error.
+ * run's JSON report (Stryker's `json` reporter) leaves alive, survived or reached by no test (`REGISTERED`), each as
+ * many times as the run has it (`registerProblems`), so that a limit the register declares is held by the run: a
+ * survivor it does not list, or one it lists that the run detected, fails the job. Every other mutant the run must have
+ * judged: detected (`DETECTED`: killed, timed out or refused by the compiler), or ignored by a disable comment the
+ * registers of disable comments list (`explained`); a mutant whose run crashed or did not end (`REFUSED`), and one
+ * ignored with no such comment, fails the job whatever the register says. A mutant that timed out counts as detected:
+ * it is not listed, and which mutants time out is not compared between runs, so a survivor slow enough under load can
+ * pass as a timeout. The workflows run it after the mutation tests, from the package's root (`survivorsCommand`,
+ * through `processIo`); its exit codes follow the tools' contract: 0 when the register is exact and every mutant
+ * judged, 1 when not or a file cannot be read, 2 for a usage error.
  */
 
 import { readFileSync } from "node:fs";
 import { escaped } from "../src/escaped.ts";
+import { disablesOf, listedIn, registerOf, type Disable, type Entry } from "./disables.ts";
 
-/** The statuses Stryker writes for a mutant; the two left alive are `ALIVE`. */
+/**
+ * The statuses Stryker writes for a mutant: exactly the `MutantStatus` of its report schema (a test reads it from the
+ * installed package). Each is in one of `DETECTED`, `REGISTERED` and `REFUSED`, but `Ignored`, which `explained` judges.
+ */
 const STATUSES: readonly string[] = ["Killed", "Survived", "NoCoverage", "CompileError", "RuntimeError", "Timeout", "Ignored", "Pending"];
 
-/** The statuses of a mutant left alive: survived the tests, or reached by none. */
-const ALIVE: readonly string[] = ["Survived", "NoCoverage"];
+/**
+ * The statuses of a mutant the run detected, which pass and are never registered: killed by a test; timed out, which
+ * Stryker counts as detected (its default time limit, not derived for this package); or refused by the type checker,
+ * so that it never compiles.
+ */
+const DETECTED: readonly string[] = ["Killed", "Timeout", "CompileError"];
+
+/** The statuses of a mutant left alive, which pass only when the register lists them: survived the tests, or reached by none. */
+const REGISTERED: readonly string[] = ["Survived", "NoCoverage"];
+
+/**
+ * The statuses of a mutant the run did not judge, which fail whatever the register says: its run crashed
+ * (`RuntimeError`), or did not end (`Pending`).
+ */
+const REFUSED: readonly string[] = ["RuntimeError", "Pending"];
+
+/** The register of the equivalent mutants' disable comments, read from the package's root. */
+const EQUIVALENT_REGISTER = "mutants-equivalent.txt";
+
+/** The register of the other reviewed bypasses, read from the package's root. */
+const BYPASS_REGISTER = "proof-bypasses.txt";
 
 /** A mutator's name as the register holds it: Stryker's names, one word in capitals and small letters. */
 const MUTATOR = /^[A-Z][A-Za-z]*$/u;
@@ -28,7 +56,7 @@ const ENTRY = /^[^\s:\p{Cc}]+:[1-9][0-9]*:[1-9][0-9]* (?:Survived|NoCoverage) [A
 /** How much of a text from the report or the register a message quotes. */
 const QUOTED = 200;
 
-/** A mutant left alive, read from the report: where it starts, its status and its mutator. */
+/** A mutant left alive or not judged, read from the report: where it starts, its status and its mutator. */
 interface Alive {
   /** The file's path, as the report names it. */
   readonly file: string;
@@ -36,7 +64,7 @@ interface Alive {
   readonly line: number;
   /** Its start column, from 1. */
   readonly column: number;
-  /** `Survived` or `NoCoverage`. */
+  /** One of `REGISTERED` or `REFUSED`, or `Ignored`. */
   readonly status: string;
   /** The mutator's name. */
   readonly mutator: string;
@@ -67,23 +95,43 @@ function placeKey(entry: Alive): string {
 }
 
 /**
- * The entries of the mutants `report` leaves alive, survived or reached by no test, once per mutant, sorted by file, line and column as numbers, status, then mutator (`placeKey`);
- * or the one line refusing the first part that is not as Stryker's JSON reporter writes it: a file the register cannot
- * name, a mutant with no mutator, status or start, a status Stryker does not write, or a mutator the register cannot hold.
+ * Whether the disable comments `disables` of a file explain its ignored mutant of `mutator` starting on `line`: one
+ * stands on the line before it, names its mutator, and is listed in `listed` (the entries of the registers of disable
+ * comments), as Stryker's `next-line` directive ignores the mutants of the line after it.
  */
-export function reportSurvivors(report: unknown): { readonly entries: readonly string[] } | { readonly error: string } {
+function explained(disables: readonly Disable[], listed: readonly Entry[], line: number, mutator: string): boolean {
+  return disables.some((one) => one.line === line - 1 && one.mutators?.split(",").includes(mutator) === true && listedIn(one, listed));
+}
+
+/** The entries of `found`, sorted by file, line and column as numbers, status, then mutator (`placeKey`). */
+function sorted(found: readonly Alive[]): readonly string[] {
+  return found.map(placeKey).sort().map((key) => key.slice(key.lastIndexOf("\u0000") + 1));
+}
+
+/**
+ * The entries of the mutants `report` leaves alive (`REGISTERED`) and of those it did not judge (`REFUSED`, and an
+ * ignored mutant no disable comment of `listed` explains, read from the file's source in the report), once per mutant,
+ * each sorted (`sorted`); or the one line refusing the first part that is not as Stryker's JSON reporter writes it: a
+ * file the register cannot name, a mutant with no mutator, status or start, a status Stryker does not write, a mutator
+ * the register cannot hold, or a file with an ignored mutant and no source.
+ */
+export function reportSurvivors(report: unknown, listed: readonly Entry[]): { readonly entries: readonly string[]; readonly unjudged: readonly string[] } | { readonly error: string } {
   if (!isRecord(report) || !isRecord(report["files"])) {
     return { error: "the report is not an object with its files" };
   }
   const alive: Alive[] = [];
+  const unjudged: Alive[] = [];
   for (const [file, content] of Object.entries(report["files"])) {
     if (!FILE.test(file)) {
       return { error: `the report names a file the register cannot hold: ${escaped(file, QUOTED)}` };
     }
     const mutants = isRecord(content) ? content["mutants"] : undefined;
-    if (!Array.isArray(mutants)) {
+    if (!isRecord(content) || !Array.isArray(mutants)) {
       return { error: `the report's file ${escaped(file, QUOTED)} holds no list of mutants` };
     }
+    const source = content["source"];
+    // The file's disable comments, read once, at its first ignored mutant.
+    let disables: readonly Disable[] | undefined;
     for (const [index, found] of mutants.entries()) {
       const location = isRecord(found) ? found["location"] : undefined;
       const start = isRecord(location) ? location["start"] : undefined;
@@ -97,15 +145,30 @@ export function reportSurvivors(report: unknown): { readonly entries: readonly s
       if (!STATUSES.includes(status)) {
         return { error: `the report's mutant ${String(index + 1)} of ${escaped(file, QUOTED)} has a status Stryker does not write: ${escaped(status, QUOTED)}` };
       }
-      if (ALIVE.includes(status)) {
-        if (!MUTATOR.test(mutator)) {
-          return { error: `the report's mutant ${String(index + 1)} of ${escaped(file, QUOTED)} names a mutator the register cannot hold: ${escaped(mutator, QUOTED)}` };
-        }
-        alive.push({ file, line, column, status, mutator });
+      if (DETECTED.includes(status)) {
+        continue;
       }
+      if (!MUTATOR.test(mutator)) {
+        return { error: `the report's mutant ${String(index + 1)} of ${escaped(file, QUOTED)} names a mutator the register cannot hold: ${escaped(mutator, QUOTED)}` };
+      }
+      if (REGISTERED.includes(status)) {
+        alive.push({ file, line, column, status, mutator });
+        continue;
+      }
+      if (!REFUSED.includes(status)) {
+        // `Ignored`, the one status left: passed only when a listed disable comment explains it.
+        if (typeof source !== "string") {
+          return { error: `the report's file ${escaped(file, QUOTED)} holds an ignored mutant but no source to read its disable comments from` };
+        }
+        disables ??= disablesOf(file, source);
+        if (explained(disables, listed, line, mutator)) {
+          continue;
+        }
+      }
+      unjudged.push({ file, line, column, status, mutator });
     }
   }
-  return { entries: alive.map(placeKey).sort().map((key) => key.slice(key.lastIndexOf("\u0000") + 1)) };
+  return { entries: sorted(alive), unjudged: sorted(unjudged) };
 }
 
 /**
@@ -186,13 +249,17 @@ export const SURVIVORS_COMMAND = "node --input-type=module -e 'import { survivor
 export const SURVIVORS_USAGE: readonly string[] = [
   "usage: survivors <register> <report>",
   "Checks that the register (mutants-survived.txt) lists exactly the mutants the mutation run's JSON report leaves",
-  "alive, survived or reached by no test, each as many times as the run has it. Exit 0 when it does, 1 when it does not",
-  "or a file cannot be read, 2 for a usage error.",
+  "alive, survived or reached by no test, each as many times as the run has it, and that the run judged every other",
+  "mutant: killed, timed out (counted as detected, never listed) or refused by the compiler, or ignored by a disable",
+  "comment on the line before it that mutants-equivalent.txt or proof-bypasses.txt lists. Exit 0 when it does, 1 when",
+  "it does not or a file cannot be read, 2 for a usage error.",
 ];
 
 /**
- * Checks the register in `args[0]` against the report in `args[1]`: each difference on stdout and one summary on
- * stderr, exit 1; nothing, exit 0; one line and exit 1 when a file cannot be read or is not as its reader requires.
+ * Checks the register in `args[0]` against the report in `args[1]`, the ignored mutants against the registers of
+ * disable comments (`EQUIVALENT_REGISTER`, `BYPASS_REGISTER`, read from the working directory, the package's root): each
+ * mutant not judged then each difference on stdout and one summary on stderr, exit 1; nothing, exit 0; one line and
+ * exit 1 when a file cannot be read or is not as its reader requires.
  * `--help` alone prints the usage on stdout, exit 0; any other arguments, or an argument opening with a dash, are a
  * usage error naming the command that prints it, exit 2.
  */
@@ -228,7 +295,20 @@ export function survivorsCommand(args: readonly string[], io: SurvivorsIo): numb
     io.fail(`error: survivors: ${escaped(report, QUOTED)} is no JSON`);
     return 1;
   }
-  const alive = reportSurvivors(parsed);
+  const listedComments: Entry[] = [];
+  for (const path of [EQUIVALENT_REGISTER, BYPASS_REGISTER]) {
+    const text = read(path);
+    if (text === undefined) {
+      return 1;
+    }
+    const entries = registerOf(path, text);
+    if ("error" in entries) {
+      io.fail(`error: survivors: ${entries.error}`);
+      return 1;
+    }
+    listedComments.push(...entries.entries);
+  }
+  const alive = reportSurvivors(parsed, listedComments);
   if ("error" in alive) {
     io.fail(`error: survivors: ${escaped(report, QUOTED)}: ${alive.error}`);
     return 1;
@@ -238,12 +318,12 @@ export function survivorsCommand(args: readonly string[], io: SurvivorsIo): numb
     io.fail(`error: survivors: ${escaped(register, QUOTED)}: ${listed.error}`);
     return 1;
   }
-  const problems = registerProblems(listed.entries, alive.entries);
+  const problems = [...alive.unjudged.map((entry) => `not judged: ${entry}`), ...registerProblems(listed.entries, alive.entries)];
   for (const problem of problems) {
     io.say(problem);
   }
   if (problems.length > 0) {
-    io.fail(`error: survivors: ${String(problems.length)} difference${problems.length === 1 ? "" : "s"} between the register and the mutants the run left alive`);
+    io.fail(`error: survivors: ${String(problems.length)} problem${problems.length === 1 ? "" : "s"} between the register and the mutants the run left alive or did not judge`);
     return 1;
   }
   return 0;

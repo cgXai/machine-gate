@@ -183,4 +183,18 @@ describe("the contributing guide's Development section", () => {
     const listed = bullets.flatMap((line) => [...(line.split(":")[0] ?? "").matchAll(/`([^`]+)`/gu)].map((match) => String(match[1])));
     expect([held.length, [...listed].sort()]).toStrictEqual([11, held]);
   });
+
+  it("names the steps `pnpm check` runs, as package.json's script runs them, what CI runs besides, and the register gate", () => {
+    const manifest: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    const scripts = typeof manifest === "object" && manifest !== null && "scripts" in manifest && typeof manifest.scripts === "object" && manifest.scripts !== null ? manifest.scripts : {};
+    const check = "check" in scripts && typeof scripts.check === "string" ? scripts.check : "";
+    const steps = check.split(" && ").map((step) => `\`${step}\``);
+    const read = section(readFileSync(new URL("../CONTRIBUTING.md", import.meta.url), "utf8"), "development");
+    const text = "text" in read ? read.text.replace(/\n */gu, " ") : read.error;
+    expect([
+      steps,
+      text.includes(`\`pnpm check\`, which runs ${steps.slice(0, -1).join(", ")} and ${String(steps.at(-1))}`),
+      text.includes("CI also runs `pnpm audit`, `pnpm build` and the pack gate, and after `pnpm mutants` the register gate `gates/survivors.ts`"),
+    ]).toStrictEqual([["`pnpm typecheck`", "`pnpm lint`", "`pnpm test`"], true, true]);
+  });
 });
