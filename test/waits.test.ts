@@ -13,7 +13,7 @@ afterAll(() => {
 });
 
 /** The tail of a waiting line on the fake machine at rest: its readings, within every bound, and no holder. */
-const TAIL = "free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody";
+const TAIL = "free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody";
 
 /**
  * One way a run comes to wait: what it is run with, how the fake is set so that it waits, and the step that lets it go;
@@ -277,7 +277,7 @@ const PATHS: Readonly<Record<WaitKind, readonly WaitPath[]>> = {
           Object.assign(fake.readings, { free: "50" });
         });
       },
-      line: "kiln-gate: waiting, heavy (free memory 5% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)",
+      line: "kiln-gate: waiting, heavy (free memory under its floor, free memory 5% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)",
       logged: ["memory", "free memory under its floor"],
     },
     {
@@ -289,7 +289,7 @@ const PATHS: Readonly<Record<WaitKind, readonly WaitPath[]>> = {
           Object.assign(fake.readings, { free: "50" });
         });
       },
-      line: "kiln-gate: waiting, heavy (free memory ?% of at least 30% (it cannot be read: memory_pressure printed no free percentage from 0 to 100 ('System-wide memory free percentage: x%')), free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)",
+      line: "kiln-gate: waiting, heavy (free memory unread, free memory ?% of at least 30% (it cannot be read: memory_pressure printed no free percentage from 0 to 100 ('System-wide memory free percentage: x%')), free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)",
       logged: ["memory", "free memory unread (memory_pressure printed no free percentage from 0 to 100 ('System-wide memory free percentage: x%'))"],
     },
   ],
@@ -303,7 +303,7 @@ const PATHS: Readonly<Record<WaitKind, readonly WaitPath[]>> = {
           Object.assign(fake.readings, { load: "1.0" });
         });
       },
-      line: "kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 20.0 of at most 15, lock held by: nobody)",
+      line: "kiln-gate: waiting, heavy (load over its ceiling, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 20.0 of at most 15, lock held by: nobody)",
       logged: ["load", "load over its ceiling"],
     },
     {
@@ -316,7 +316,7 @@ const PATHS: Readonly<Record<WaitKind, readonly WaitPath[]>> = {
           Object.assign(fake.readings, { load: "1.0" });
         });
       },
-      line: "kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load ? of at most 15 (it cannot be read: sysctl printed no load ('{ x 1.00 1.00 }'); every run waits until it can, unless the load bound is off: load_ceiling = off in the settings, or KILN_LOAD_CEILING=off), lock held by: nobody)",
+      line: "kiln-gate: waiting, heavy (load unread, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load ? of at most 15 (it cannot be read: sysctl printed no load ('{ x 1.00 1.00 }'); every run waits until it can, unless the load bound is off: load_ceiling = off in the settings, or KILN_LOAD_CEILING=off), lock held by: nobody)",
       logged: ["load", "load unread (sysctl printed no load ('{ x 1.00 1.00 }'))"],
     },
   ],
@@ -330,7 +330,7 @@ const PATHS: Readonly<Record<WaitKind, readonly WaitPath[]>> = {
           Object.assign(fake.readings, { kib: 50 * 1_048_576 });
         });
       },
-      line: "kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 1.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)",
+      line: "kiln-gate: waiting, heavy (free disk under its floor, free memory 50% of at least 30%, free disk 1.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)",
       logged: ["disk", "free disk under its floor"],
     },
     {
@@ -343,7 +343,7 @@ const PATHS: Readonly<Record<WaitKind, readonly WaitPath[]>> = {
           Object.assign(fake.readings, { kib: 50 * 1_048_576 });
         });
       },
-      line: "kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk ? GiB of at least 12 (it cannot be read: df printed no free space of / ('Filesystem 1024-blocks Used Available Capacity Mounted on\\u000a/dev/disk3s1 100000000…')), load 1.0 of at most 15, lock held by: nobody)",
+      line: "kiln-gate: waiting, heavy (free disk unread, free memory 50% of at least 30%, free disk ? GiB of at least 12 GiB (it cannot be read: df printed no free space of / ('Filesystem 1024-blocks Used Available Capacity Mounted on\\u000a/dev/disk3s1 100000000…')), load 1.0 of at most 15, lock held by: nobody)",
       logged: ["disk", "free disk unread (df printed no free space of / ('Filesystem 1024-blocks Used Available Capacity Mounted on\\u000a/dev/disk3s1 100000000…'))"],
     },
   ],
@@ -370,7 +370,7 @@ const PATHS: Readonly<Record<WaitKind, readonly WaitPath[]>> = {
           rmSync(fake.lock, { recursive: true });
         });
       },
-      line: "kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: cargo test)",
+      line: "kiln-gate: waiting, heavy (the places it may take are held, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: cargo test)",
       logged: ["held", "the places it may take are held"],
     },
   ],

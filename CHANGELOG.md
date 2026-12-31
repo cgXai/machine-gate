@@ -23,6 +23,15 @@ changes; that rule is held by review, not by a check.
 
 - A started command is passed `TERM` and `HUP` sent to `machine-gate`, and ends by them with its own code, where
   `machine-gate` passed no signal on and waited for the command to end; `INT` is still not passed on.
+- `machine-gate --help` says where the settings are read, the exit codes, and that the README holds every setting,
+  class and limit.
+- A refusal the machine or its files cause (a store, a lock's directory, a place or the waiting room it cannot use, a
+  disturber named as the lock's own process) ends with no `(see: machine-gate --help)` hint, which named a usage that
+  says nothing of them; a usage error keeps it.
+- The waiting line names what holds the run, a bound of the machine (`free memory under its floor`, `load over its
+  ceiling`, `free disk under its floor`, or its reading unread) or the places held, and is said again when that bound
+  changes; it gives the free disk to the hundredth, rounded down, and its floor in GiB (`free disk 12.29 GiB of at
+  least 12.25 GiB`), where a disk over its floor could read as under it.
 - The README plans Linux for 0.2.0: 0.1.0 is for macOS only.
 - The README says how a project's own install is called: `node_modules/.bin/machine-gate`, through `npx` or a
   package script.
@@ -67,7 +76,11 @@ changes; that rule is held by review, not by a check.
 - The README says that a refusal (exit 2) writes no event of its own, where "every start, wait and end" read as
   every call.
 - The launcher refuses a Node older than 22.18, or none on `PATH`, in a line of its own naming the Node it needs,
-  where it said that the lock program failed.
+  where it said that the lock program failed; and a Node whose version it cannot read (nothing, a second line, a
+  control character, anything but `v<major>.<minor>.<patch>` within 40 characters), quoting none of it, where an empty
+  version passed and that program ran.
+- The launcher and `engines` (`^22.18.0 || >=23.6.0`) refuse Node 23.0 to 23.5, which strip no types by default, so
+  that a clone's TypeScript entry failed under them with a stack trace instead of one line and exit 2.
 - The README shows the `<name>` of the idle-mark refusal and of `calm_process`'s range, which a page dropped as an
   unknown tag: the blocks it takes from the code write `<`, `>` and `&` as entities outside code spans.
 

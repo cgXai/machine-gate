@@ -34,6 +34,15 @@ export function usageError(tool: string, reason: string, script: string): string
 }
 
 /**
+ * The one form of a refusal the machine or its files cause (a store, a lock's directory, a place, the waiting room, a
+ * disturbers file naming the lock's own process) under the settings' name `tool`: what is wrong, and no hint, since
+ * the usage `--help` prints says nothing of them and no command a hint could name is safe for each.
+ */
+export function refusalLine(tool: string, reason: string): string {
+  return `error: ${tool}: ${reason}`;
+}
+
+/**
  * A command line as a hint shows it: each word one shell word (`shellWord`), the line escaped and cut at `WORD_SHOWN`,
  * so that the hint runs as written unless a word holds a control character or the line is longer than that.
  */

@@ -490,7 +490,7 @@ describe("a run under a settings file", () => {
     expect([given["TESTGATE_HELD"], given["TESTGATE_GPU"], given["KILN_HELD"], fake.sleeps]).toStrictEqual([`${lock} 100`, `${lock}.gpu 100`, "kept", [1000]]);
     const started = logged({ ...fake, state: `${lock}.state` }).find((record) => record["event"] === "started");
     expect([started?.["runClass"], started?.["session"], started?.["place"]]).toStrictEqual(["light", "named", `${lock}.light.1`]);
-    expect(fake.err[0]).toBe("machine-gate: waiting, light on the GPU (free memory 50% of at least 40%, free disk 50.0 GiB of at least 12, load 1.0 of at most 0.5, lock held by: nobody, GPU held by: nobody)");
+    expect(fake.err[0]).toBe("machine-gate: waiting, light on the GPU (load over its ceiling, free memory 50% of at least 40%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 0.5, lock held by: nobody, GPU held by: nobody)");
   });
 });
 
@@ -688,8 +688,8 @@ describe("an invented project's settings file", () => {
     const why = `error: orchard-gate: the store ${state} cannot be used: ${state} is writable by others`;
     expect(await mode(fake, "set", "night")).toBe(2);
     expect(await runs(fake, ["--light", "x"])).toBe(2);
-    // Each hint names the command as it was run: the mode as `orchard-gate`, the run as the fake's `kiln-gate.sh`.
-    expect([existsSync(join(state, "mode")), fake.err]).toStrictEqual([false, [`${why}; no mode set (see: orchard-gate --help)`, `${why}; the command was not run (see: kiln-gate.sh --help)`]]);
+    // A refusal of the store, so no usage hint, from the mode as from the run.
+    expect([existsSync(join(state, "mode")), fake.err]).toStrictEqual([false, [`${why}; no mode set`, `${why}; the command was not run`]]);
     // The control: the same store made this user's alone again takes both.
     chmodSync(state, 0o700);
     expect([await mode(fake, "set", "night"), readFileSync(join(state, "mode"), "utf8")]).toStrictEqual([0, "night\n"]);
@@ -831,7 +831,7 @@ describe("an invented project's settings file", () => {
       rmSync(join(state, "mode"));
     });
     expect(await runs(fake, ["--light", "x"])).toBe(0);
-    expect([fake.sleeps, fake.err]).toStrictEqual([[750], ["orchard-gate: waiting, light (free memory 50% of at least 60%, free disk 50.0 GiB of at least 3.5, load 1.0 of at most 9, lock held by: nobody)"]]);
+    expect([fake.sleeps, fake.err]).toStrictEqual([[750], ["orchard-gate: waiting, light (free memory under its floor, free memory 50% of at least 60%, free disk 50.00 GiB of at least 3.5 GiB, load 1.0 of at most 9, lock held by: nobody)"]]);
   });
 
   it("says once that its mode file names a mode it does not define, and runs under the base", async () => {

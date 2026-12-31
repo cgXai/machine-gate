@@ -29,7 +29,7 @@ const EXITS: readonly ExitRow[] = [
   {
     code: "2",
     meaning:
-      "the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, no Node or one too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space); or the command's own 2",
+      "the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, no Node, one too old, or one whose version it cannot read, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space); or the command's own 2",
   },
   { code: String(INVALIDATED_EXIT), meaning: "a measure was invalidated by a disturber; rerun it. The command's own code is kept in the log and on the stderr line" },
   {

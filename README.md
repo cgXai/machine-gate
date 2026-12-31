@@ -31,11 +31,12 @@ In a second, another heavy run waits for it, says why once, then starts when the
 
 ```console
 $ machine-gate --heavy cargo build
-machine-gate: waiting, heavy (free memory 41% of at least 30%, free disk 88.4 GiB of at least 12, load 6.12 of at most 15, lock held by: make test)
+machine-gate: waiting, heavy (the places it may take are held, free memory 41% of at least 30%, free disk 88.40 GiB of at least 12 GiB, load 6.12 of at most 15, lock held by: make test)
 ```
 
 The line's wording is the code's; its numbers above are illustrative. It is said again when the reason it gives
-changes (a disturber running, a light run, the light slots' count, the queue ahead, then none), never per poll; its
+changes (a disturber running, a light run, the light slots' count, the queue ahead, the bound of the machine that
+holds it: free memory, load or free disk, then none), never per poll; its
 readings are those of the poll that said it. A reading the lock cannot make shows as `?`, followed by why
 (`free memory ?% of at least 30% (it cannot be read: memory_pressure could not start (ENOENT))`), and the run waits
 until it can read it. A light run does not wait for the heavy one (two
@@ -56,8 +57,10 @@ or rotate it yourself.
 
 ## Install
 
-macOS and Node 22.18 or later. The checks run under Node 22.18.0 and 26.15.1 (the current LTS); a Node between or after
-is promised by `engines`, not tested. The launcher is a POSIX `sh` script; it refuses a missing or older Node with one
+macOS and Node 22.18 or later, and 23.6 or later on the 23 line, the first there that strips types by default
+(https://nodejs.org/en/blog/release/v23.6.0). The checks run under Node 22.18.0 and 26.15.1 (the current LTS); a
+Node between or after, 23.0 to 23.5 apart, is promised by `engines`, not tested. The launcher is a POSIX `sh` script; it refuses a missing or older Node, or one
+whose version it cannot read (anything but one line of `v<major>.<minor>.<patch>`, at most 40 characters), with one
 line and exit 2, the command not run.
 
 From npm:
@@ -97,10 +100,13 @@ What this pre-alpha does not do yet, each planned for 0.1.0 unless it says other
 ## Run classes and the queue
 
 You give each run a class. With no class flag, a run is heavy, or of the class `MACHINE_GATE_CLASS` names.
-`machine-gate --help` prints every form of the command line, and still prints it when the settings or a variable are
+`machine-gate --help` prints every form of the command line, where the settings are read, the exit codes and a
+pointer to this README, and still prints it when the settings or a variable are
 refused (exit 2 then, the refusal on stderr); `-h` is `--help`. `machine-gate --version` prints the package's version,
 whatever the settings hold. Any other word opening with a dash before the command is refused (exit 2), and so is
 `--help`, `-h` or `--version` among other words; a command that itself opens with a dash comes after a literal `--`.
+A usage error ends with where the usage is, `(see: machine-gate --help)`; a refusal the machine or its files
+cause (a store, a lock's directory or a place it cannot use) names the cause and gives no such hint, which cannot help.
 
 | Class | Runs beside | Meant for |
 |---|---|---|
@@ -397,7 +403,7 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 | 0 | `--help` or `-h`, `--version`, `--mode show`, `--mode set` or `--mode clear`, `--reserve`, done |
 | the command's own | the command ran; its code is passed through unchanged, a 1 or a 2 among them |
 | 1 | the `machine-gate` program itself failed while the command ran (a command's own 1 reads the same); or a sub-command that runs no command could not do its work: `--mode set` or `--mode clear` whose write the file system refused, `--reserve` whose write was refused or whose pid names no process or cannot be read, `--version` whose manifest cannot be read |
-| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, no Node or one too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space); or the command's own 2 |
+| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, no Node, one too old, or one whose version it cannot read, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |
 | 75 | a measure was invalidated by a disturber; rerun it. The command's own code is kept in the log and on the stderr line |
 | 126, 127 | the command could not be executed, or was not found; the line quotes the system's own reason (`spawn <command> ENOENT`, `EACCES`). Found only at the start, after the wait (see What it does not do) |
 | 128 + n | a signal `n` ended the run while it waited, or ended the command (the command's own code) |

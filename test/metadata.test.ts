@@ -59,9 +59,10 @@ describe("the package's metadata", () => {
     ]).toStrictEqual([[], [], true]);
   });
 
-  it("names both of the launcher's Node refusals, a missing Node and an older one, under Install and in the exit codes", () => {
+  it("names the launcher's Node refusals under Install, a missing Node, an older one and one whose version it cannot read in the shape its tests hold, and in the exit codes", () => {
     const text = README.join(" ");
-    expect([text.includes("it refuses a missing or older Node with one line and exit 2"), README.filter((line) => line.startsWith("| 2 |") && line.includes("no Node or one too old")).length]).toStrictEqual([true, 1]);
+    // 40 is the length the launcher's tests accept, and one past it they refuse.
+    expect([text.includes("it refuses a missing or older Node, or one whose version it cannot read (anything but one line of `v<major>.<minor>.<patch>`, at most 40 characters), with one line and exit 2"), README.filter((line) => line.startsWith("| 2 |") && line.includes("no Node, one too old, or one whose version it cannot read")).length]).toStrictEqual([true, 1]);
   });
 
   it("says under Install how a project's own install is called, by its path, by npx and from a package script", () => {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# machine-gate's launcher: finds a Node of 22.18 or later and runs the entry, src/cli/bin.ts from a clone (Node
+# machine-gate's launcher: finds a Node of 22.18 or later, 23.6 or later on the 23 line, and runs the entry, src/cli/bin.ts from a clone (Node
 # strips its types) or dist/cli/bin.js from an installed package (Node strips no types under node_modules). It fails
 # closed: without such a Node, one line on stderr and exit 2, the command not run, so that a failure of the lock never
 # reads as a failed check. Its usage, classes, settings and exit codes are the entry's (README.md).
@@ -14,14 +14,32 @@ done
 here=$(cd "$(dirname "$self")" && pwd -P)
 node=$(command -v node 2>/dev/null)
 if [ -z "$node" ]; then
-  echo "error: machine-gate: no node on PATH, and it needs Node 22.18 or later; the command was not run" >&2
+  echo "error: machine-gate: no node on PATH, and it needs Node 22.18 or later, 23.6 or later on the 23 line; the command was not run" >&2
   exit 2
 fi
+# The version is read only as Node writes it, one line of v<major>.<minor>.<patch>, a suffix of letters, digits, dots
+# and dashes allowed, at most 40 characters, in the C locale: anything else (nothing, a second line, a control
+# character) is refused as unreadable and never quoted, so that a line on stderr shows no text it could not check.
+# It runs on 22.18 or later, and on 23.6 or later on the 23 line: a clone's entry needs Node to strip types by
+# default, which it does from 22.18.0 and, on the 23 line, from 23.6.0 (https://nodejs.org/en/blog/release/v23.6.0).
 version=$("$node" --version 2>/dev/null)
-if ! printf '%s' "$version" | awk -F'[v.]' '{ exit !($2 > 22 || ($2 == 22 && $3 >= 18)) }'; then
-  echo "error: machine-gate: node ${version:-of unknown version} is older than 22.18, the oldest it runs on; the command was not run" >&2
-  exit 2
-fi
+verdict=$(printf '%s\n' "$version" | LC_ALL=C awk '
+  NR == 1 && length($0) <= 40 && /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/ {
+    split(substr($0, 2), part, ".")
+    if (part[1] > 23 || (part[1] == 23 && part[2] >= 6) || (part[1] == 22 && part[2] >= 18)) verdict = "runs"; else verdict = "older"
+  }
+  END { if (NR == 1 && verdict != "") print verdict; else print "unread" }')
+case $verdict in
+  runs) ;;
+  older)
+    echo "error: machine-gate: node $version is older than it runs on: 22.18 or later, 23.6 or later on the 23 line; the command was not run" >&2
+    exit 2
+    ;;
+  *)
+    echo "error: machine-gate: cannot read the version node gives, and it needs Node 22.18 or later, 23.6 or later on the 23 line; the command was not run" >&2
+    exit 2
+    ;;
+esac
 if [ -f "$here/src/cli/bin.ts" ]; then
   entry=$here/src/cli/bin.ts
 else

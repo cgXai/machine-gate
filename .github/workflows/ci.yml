@@ -24,7 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        # The floor package.json's engines names, and the current LTS: every Node between is promised, these two run.
+        # The floor package.json's engines names, and the current LTS: every Node between is promised but 23.0 to 23.5,
+        # which strip no types by default (23.6.0 is the first: https://nodejs.org/en/blog/release/v23.6.0); these two run.
         node: [22.18.0, 26.15.1]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20

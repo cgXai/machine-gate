@@ -29,8 +29,11 @@ describe("the machine's readings", () => {
     expect(refused.map((output) => freeDiskKiB(output))).toStrictEqual(refused.map(() => undefined));
   });
 
-  it("say the disk in GiB rounded down to a tenth, never up to its floor", () => {
-    expect([diskShown(12 * 1_048_576 - 1), diskShown(12 * 1_048_576), diskShown(0), diskShown(104_858)]).toStrictEqual(["11.9", "12.0", "0.0", "0.1"]);
+  it("say the disk in GiB rounded down to a hundredth, the precision of its floor, never up to it", () => {
+    // 10_486 KiB is just over a hundredth of a GiB (10_485.76), 10_485 just under; 12.25 GiB is 12_845_056 KiB, and a
+    // twentieth of a GiB (52_428.8 KiB) past 12.25 floors to 12.29, not 12.3.
+    const kib = [12 * 1_048_576 - 1, 12 * 1_048_576, 0, 10_485, 10_486, 104_858, 12_845_056 - 1, 12_845_056, 12_845_056 + 52_428, 2 ** 40];
+    expect(kib.map((count) => diskShown(count))).toStrictEqual(["11.99", "12.00", "0.00", "0.00", "0.01", "0.10", "12.24", "12.25", "12.29", "1048576.00"]);
   });
 
   it("squeeze a setting's text of every space, tab and newline, as tr -d does", () => {

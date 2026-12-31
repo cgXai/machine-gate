@@ -592,16 +592,19 @@ export function passwdHome(read: () => { readonly homedir: string }): string | u
   }
 }
 
+/** The per-user settings file's path under a configuration directory (`userSettings`), which the usage names too. */
+export const USER_SETTINGS = "machine-gate/settings";
+
 /**
- * The per-user settings file: under `XDG_CONFIG_HOME` when it is an absolute path, else under the user's `home`'s
- * `.config`; none without either.
+ * The per-user settings file: `USER_SETTINGS` under `XDG_CONFIG_HOME` when it is an absolute path, else under the
+ * user's `home`'s `.config`; none without either.
  */
 export function userSettings(env: Readonly<Record<string, string | undefined>>, home: string | undefined): string | undefined {
   const config = env["XDG_CONFIG_HOME"];
   if (config !== undefined && isAbsolute(config)) {
-    return join(config, "machine-gate", "settings");
+    return join(config, USER_SETTINGS);
   }
-  return home === undefined || home === "" ? undefined : join(home, ".config", "machine-gate", "settings");
+  return home === undefined || home === "" ? undefined : join(home, ".config", USER_SETTINGS);
 }
 
 /**

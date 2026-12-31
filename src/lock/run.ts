@@ -55,7 +55,7 @@ import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places,
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
 import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
 import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
-import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, variable as prefixed, type Settings, type Variable } from "./settings.ts";
+import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, SETTINGS_VARIABLE, USER_SETTINGS, variable as prefixed, type Settings, type Variable } from "./settings.ts";
 import { directoryState, type Edit, type Snapshot, type State } from "./state.ts";
 import { idleShare, MACOS_BUNDLE, percentOf, shareOf, type Idleness } from "./idle-app.ts";
 import { active, factsOf, modeCommand, readMode } from "./mode.ts";
@@ -64,7 +64,7 @@ import { hundredthsShown } from "./quantities.ts";
 import { disturbedLine, disturbersOf, firstStarted, ownDisturber, wrongWith, invalidatedLine, PS_QUERY, running, seen, SHARES_QUERY, turnedBusy, type Invalidated, type Process, type Sighting } from "./disturbers.ts";
 import { INVALIDATED_EXIT } from "./exits.ts";
 import { wakeOf, type Wake } from "./sleep.ts";
-import { commandShown, rerunShown, scriptShown, usageError, wordShown } from "./words.ts";
+import { commandShown, refusalLine, rerunShown, scriptShown, usageError, wordShown } from "./words.ts";
 
 /**
  * What a command run for a reading gave: its status and output, or why it gave none, outliving `timeoutMs` when one is
@@ -153,10 +153,10 @@ function holdWhy(file: string, cwd: string, read: { readonly prefixes: readonly 
 
 /**
  * The key of the waiting line: the reason it prints, by its kind and its words (a disturber's name, the light slots'
- * count, the store's trouble), the queue's by its kind alone; none for a wait within the machine's bounds or on the
- * places held, which print only the readings. The line is said again exactly when this key changes, so that a reason
- * never stays on stderr once it has changed or gone, while a move between the machine's bounds, whose readings are a
- * dated snapshot and no claim of cause, is not said again, nor a queue's position as it counts down.
+ * count, the store's trouble, the bound of the machine that holds the run and, when its reading is unread, why), the
+ * queue's by its kind alone; `/` for none. The line is said again exactly when this key changes, so that a reason never
+ * stays on stderr once it has changed or gone, a move from one bound of the machine to another included, while a
+ * queue's position as it counts down is not said again, nor the readings, a dated snapshot.
  */
 export function saidKey(wait: { readonly kind: WaitKind; readonly why: string } | undefined): string {
   return `${wait?.kind ?? ""}/${wait === undefined || wait.kind === "queue" ? "" : wait.why}`;
@@ -390,10 +390,12 @@ export function startRefusal(tool: string, command: string, error: Readonly<{ me
 }
 
 /**
- * The usage `--help` prints, run as `script`, the class variable `classVariable`: each form of the command line, those
- * the hooks add among them, then what a run does.
+ * The usage `--help` prints, run as `script`, the class variable `classVariable`, under the settings file
+ * `settingsFile` the entry passes, if any: each form of the command line, those the hooks add among them, what a run
+ * does, where its settings are read (as `loadSettings` reads them, from its own names), its exit codes and where the
+ * rest is.
  */
-function usageOf(script: string, classVariable: string, hooks: Hooks): string {
+function usageOf(script: string, classVariable: string, hooks: Hooks, settingsFile: string | undefined): string {
   const pad = " ".repeat("usage: ".length);
   return [
     `usage: ${script} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`,
@@ -405,6 +407,13 @@ function usageOf(script: string, classVariable: string, hooks: Hooks): string {
     `${pad}${script} --version`,
     `Runs <command> once the machine has room for its class, heavy unless a class flag or ${classVariable} says`,
     "otherwise, and exits with its code. A command that opens with a dash comes after a literal --.",
+    ...(settingsFile === undefined
+      ? [`Settings: the file ${SETTINGS_VARIABLE} names, else $XDG_CONFIG_HOME/${USER_SETTINGS} when`, `XDG_CONFIG_HOME is absolute, else ~/.config/${USER_SETTINGS}, the defaults while that file is missing.`]
+      : [`Settings: the file ${SETTINGS_VARIABLE} names, else ${escaped(settingsFile, PATH_SHOWN)}.`]),
+    "Exit codes: the command's own once it ran; 0 for --help, --version, --mode and --reserve done; 2 when the",
+    `command was not run (a usage error or a refusal); ${String(INVALIDATED_EXIT)} for a measure a disturber invalidated; 126 or 127 when`,
+    `the command cannot be executed or is not found; 128 + n for the signal n while it waited; 1 when ${KEYS.name.fallback}`,
+    "itself failed. Every setting, class and limit: README.md, which the package holds beside this program.",
     "",
   ].join("\n");
 }
@@ -850,12 +859,12 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   const rest = words.length === 1 && words[0] === "-h" ? ["--help"] : words;
   /**
    * Refuses the run with `line` under the settings `under`, exit 2; `--help` alone still prints the usage, so that the
-   * hint every refusal gives answers whatever is refused.
+   * hint every usage error gives answers whatever else is refused.
    */
   const refused = (line: string, under: Settings): number => {
     io.err(`${line}\n`);
     if (rest.length === 1 && rest[0] === "--help") {
-      io.out(usageOf(script, prefixed(under, "CLASS"), hooks));
+      io.out(usageOf(script, prefixed(under, "CLASS"), hooks, settingsFile));
     }
     return 2;
   };
@@ -877,7 +886,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     const reserving = settingsOf(io.env, settings);
     const reservingProblem = lockParentProblem(reserving.lock, io.uid, hooks.sharedParents);
     if (reservingProblem !== undefined) {
-      io.err(`${usageError(settings.name, `the lock ${escaped(reserving.lock, 300)} cannot be kept there: ${reservingProblem}; no reservation made`, script)}\n`);
+      io.err(`${refusalLine(settings.name, `the lock ${escaped(reserving.lock, 300)} cannot be kept there: ${reservingProblem}; no reservation made`)}\n`);
       return 2;
     }
     return reserve(settings.name, script, rest, reserving.lock, io.pid, reserving.pollMs, { now: io.now, identify: (pid) => io.identify(pid, reserving.readTimeoutMs), keep: (keeper) => { io.keep({ ...keeper, readTimeoutMs: reserving.readTimeoutMs }); }, err: io.err, uid: io.uid });
@@ -890,7 +899,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       io.err(`${usageError(settings.name, `--help takes no other word`, script)}\n`);
       return 2;
     }
-    io.out(usageOf(script, prefixed(settings, "CLASS"), hooks));
+    io.out(usageOf(script, prefixed(settings, "CLASS"), hooks, settingsFile));
     return 0;
   }
   if (rest[0] === "--keep" && hooks.keep !== undefined) {
@@ -925,7 +934,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   // measure for ever on itself. Processes that cannot be seen are said by the loop, which waits on them.
   const own = disturbers.length === 0 ? undefined : ownDisturber(seen(io.query(...PS_QUERY, readTimeoutMs), io.pid), io.pid, disturbers);
   if (own !== undefined) {
-    io.err(`${usageError(settings.name, `a disturber is named as this lock's own process ('${escaped(own, 80)}'), which every run of the lock carries, so a measure would wait on itself for ever; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `a disturber is named as this lock's own process ('${escaped(own, 80)}'), which every run of the lock carries, so a measure would wait on itself for ever; the command was not run`)}\n`);
     return 2;
   }
   // The default lock lies in the store's directory, made first; any other lock's directory must exist already.
@@ -934,14 +943,14 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   }
   const parentProblem = lockParentProblem(lock, io.uid, hooks.sharedParents);
   if (parentProblem !== undefined) {
-    io.err(`${usageError(settings.name, `the lock ${escaped(lock, 300)} cannot be kept there: ${parentProblem}; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `the lock ${escaped(lock, 300)} cannot be kept there: ${parentProblem}; the command was not run`)}\n`);
     return 2;
   }
   // For this user alone: the store holds every run's command line and checkout.
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const storeProblem = ownDirectoryProblem(stateDir, io.uid);
   if (storeProblem !== undefined) {
-    io.err(`${usageError(settings.name, `the store ${escaped(stateDir, 300)} cannot be used: ${escaped(storeProblem, 400)}; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `the store ${escaped(stateDir, 300)} cannot be used: ${escaped(storeProblem, 400)}; the command was not run`)}\n`);
     return 2;
   }
   // Made again, its directories with it, when a poll finds it gone (once: `remade`).
@@ -1275,7 +1284,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
    * command not run and the path left as it is, so that a lock path set on a directory of the user's never empties it.
    */
   const notAPlace = (place: string, why: string): number => {
-    io.err(`${usageError(settings.name, `${escaped(place, 300)} ${why}: left alone, since the lock removes only what it made; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `${escaped(place, 300)} ${why}: left alone, since the lock removes only what it made; the command was not run`)}\n`);
     return 2;
   };
 
@@ -1476,7 +1485,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           // plant a link inside it. The entry is written again at each poll that is not held back.
           const roomProblem = ownDirectoryProblem(at.room, io.uid);
           if (roomProblem !== undefined) {
-            io.err(`${usageError(settings.name, `the waiting room cannot be used: ${escaped(roomProblem, 400)}; the command was not run`, script)}\n`);
+            io.err(`${refusalLine(settings.name, `the waiting room cannot be used: ${escaped(roomProblem, 400)}; the command was not run`)}\n`);
             return 2;
           }
           writeFileSync(roomEntry, `${me.started}\n`, { mode: 0o600 });
@@ -1537,7 +1546,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           store = directoryState(stateDir, io.now, MUTEX_MS, io.write);
           wait ??= { kind: "store", why: "the store was gone and is made again" };
         } else {
-          io.err(`${usageError(settings.name, `the store ${escaped(stateDir, 300)} cannot be written: ${escaped(wordsOf(error), 400)}; the command was not run`, script)}\n`);
+          io.err(`${refusalLine(settings.name, `the store ${escaped(stateDir, 300)} cannot be written: ${escaped(wordsOf(error), 400)}; the command was not run`)}\n`);
           return 2;
         }
       }
@@ -1606,18 +1615,21 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       const readings = { memory: free, load: loaded, disk: kib };
       const machineWait = machine === undefined ? undefined : { kind: machine, why: waitWords(machine, readings[machine]) };
       const waiting = wait ?? machineWait ?? { kind: "held", why: WAIT_SAID.held };
-      // The log also records each move between the machine's bounds and its readings' words, which the line leaves unsaid.
+      // The log also records each move of the machine's bound behind another reason (a queue held by the load), which the
+      // line leaves unsaid.
       const boundWords = waiting === machineWait ? waiting.why : NO_BOUND_WORDS;
       if (logWait(`${saidKey(wait)}/${String(machine)}/${boundWords}`)) {
         // The bound too, whatever kind won: a queue held by the load counts against the load's ceiling. A position
         // never read is left out, as JSON leaves out what is undefined.
         log({ event: "waiting", id: ticket.id, kind: waiting.kind, why: waiting.why, bound: machine ?? null, free: readValue(free) ?? null, load: readValue(loaded) ?? null, kib: readValue(kib) ?? null, ...unreadOf(readings), ...boundsShown(bounds), ahead: position });
       }
-      if (sayWait(saidKey(wait))) {
+      if (sayWait(saidKey(waiting))) {
         const holderCommand = commandOf(lock);
         const gpuHolder = gpu ? `, GPU held by: ${commandOf(at.gpu)}` : "";
+        // A bound of the machine by its words alone: an unread reading's cause follows the reading itself.
+        const said = wait !== undefined || machine === undefined ? waiting.why : readings[machine].kind === "unread" ? WAIT_UNREAD[machine] : WAIT_SAID[machine];
         io.err(
-          `${settings.name}: waiting, ${runClass}${gpu ? " on the GPU" : ""} (${wait === undefined ? "" : `${wait.why}, `}free memory ${free.kind === "read" ? String(free.value) : "?"}% of at least ${String(least.value)}%${unreadSaid(free)}, free disk ${kib.kind === "read" ? diskShown(kib.value) : "?"} GiB of at least ${hundredthsShown(room.value)}${unreadSaid(kib)}, ${loadShown(loaded, most.value, prefixed(settings, "LOAD_CEILING"))}, lock held by: ${holderCommand}${gpuHolder})\n`,
+          `${settings.name}: waiting, ${runClass}${gpu ? " on the GPU" : ""} (${said}, free memory ${free.kind === "read" ? String(free.value) : "?"}% of at least ${String(least.value)}%${unreadSaid(free)}, free disk ${kib.kind === "read" ? diskShown(kib.value) : "?"} GiB of at least ${hundredthsShown(room.value)} GiB${unreadSaid(kib)}, ${loadShown(loaded, most.value, prefixed(settings, "LOAD_CEILING"))}, lock held by: ${holderCommand}${gpuHolder})\n`,
         );
       }
       // The POLL variable wins over the mode's poll, as over the base's.

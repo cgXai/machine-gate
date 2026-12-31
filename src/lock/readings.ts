@@ -69,9 +69,15 @@ export function freeDiskKiB(output: string | undefined): number | undefined {
   return found === undefined ? undefined : Number(found);
 }
 
-/** KiB said in GiB rounded down to a tenth, so that a disk under its floor never reads as at it. */
+/**
+ * KiB said in GiB rounded down to a hundredth, the precision its floor is given in, from the integer's hundredths (exact
+ * for any count under 2^53 / 100 KiB), so that a disk under its floor never reads as at it, nor one at
+ * or over its floor as under it.
+ */
 export function diskShown(kib: number): string {
-  return (Math.floor(kib / 104_857.6) / 10).toFixed(1);
+  const counted = Math.floor((kib * 100) / 1_048_576);
+  const fraction = counted % 100;
+  return `${String((counted - fraction) / 100)}.${String(fraction).padStart(2, "0")}`;
 }
 
 /** One setting read from a file, a default behind it, and what it says when the file holds no value. */

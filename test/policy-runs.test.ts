@@ -10,7 +10,7 @@ import { MUTEX_MS } from "../src/lock/run.ts";
 import { foreign, logged, machine, queued, runs, START, waits, type Machine } from "./machine.ts";
 
 /** The waiting line's readings on a machine at rest, the memory floor at `floor`. */
-const rest = (floor: number): string => `free memory 50% of at least ${String(floor)}%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody`;
+const rest = (floor: number): string => `free memory 50% of at least ${String(floor)}%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody`;
 
 /** A fake machine under a settings file of the invented project's prefix and name, and the keys `lines` give for its directory. */
 function under(lines: (dir: string) => readonly string[]): { readonly fake: Machine; readonly dir: string } {
@@ -137,7 +137,7 @@ describe("a stale heartbeat", () => {
         writeFileSync(floor, "40\n");
       });
       expect(await runs(fake, ["--light", "x"])).toBe(0);
-      expect([given, fake.err, records(fake, "stale")]).toStrictEqual([given, waited ? [`kiln-gate: waiting, light (${rest(60)})`] : [], []]);
+      expect([given, fake.err, records(fake, "stale")]).toStrictEqual([given, waited ? [`kiln-gate: waiting, light (free memory under its floor, ${rest(60)})`] : [], []]);
     }
   });
 });

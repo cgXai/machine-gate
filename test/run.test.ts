@@ -16,6 +16,7 @@ import { byCodeUnits } from "../src/lock/admission.ts";
 import { loadSettings, VARIABLES } from "../src/lock/settings.ts";
 import { CHILD, cloned, calmed, dirs, shut, events, foreign, LIST_ARGS, logged, machine, NOT_STARTED, oneSafeLine, queued, realDir, runs, SELF, SHARES_ARGS, START, waits, KILN_SETTINGS, type Machine } from "./machine.ts";
 import { systemError } from "./system-error.ts";
+import { refusalLine } from "../src/lock/words.ts";
 
 /** A reading's command as the lock runs it: an absolute program under `/usr/bin/env` with the C locale, never a name on the caller's PATH. */
 const ABSOLUTE_QUERY = /^\/usr\/bin\/env (-u COLUMNS )?LC_ALL=C \/[a-z/_]+( |$)/u;
@@ -71,7 +72,7 @@ const KILN_DISTURBERS = join(dirname(fileURLToPath(import.meta.url)), "fixtures"
 
 
 /** The tail of a waiting line on the fake machine at rest: its readings, each within its bound, and no holder. */
-const AT_REST = "free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody";
+const AT_REST = "free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody";
 
 describe("parse", () => {
   it("quotes the words it refuses escaped and cut, and names the entry in its hints as one shell word, escaped", () => {
@@ -358,12 +359,23 @@ describe("run", () => {
           `       ${fake.script} --version`,
           "Runs <command> once the machine has room for its class, heavy unless a class flag or KILN_CLASS says",
           "otherwise, and exits with its code. A command that opens with a dash comes after a literal --.",
+          "Settings: the file MACHINE_GATE_SETTINGS names, else $XDG_CONFIG_HOME/machine-gate/settings when",
+          "XDG_CONFIG_HOME is absolute, else ~/.config/machine-gate/settings, the defaults while that file is missing.",
+          "Exit codes: the command's own once it ran; 0 for --help, --version, --mode and --reserve done; 2 when the",
+          "command was not run (a usage error or a refusal); 75 for a measure a disturber invalidated; 126 or 127 when",
+          "the command cannot be executed or is not found; 128 + n for the signal n while it waited; 1 when machine-gate",
+          "itself failed. Every setting, class and limit: README.md, which the package holds beside this program.",
           "",
         ].join("\n"),
       ],
       [],
       [],
     ]);
+    // Under an entry that passes its own settings file, the usage names that file in place of the per-user ones,
+    // which are then never read.
+    const entry = machine();
+    expect(await run([entry.script, "--help"], entry.io, INERT_HOOKS, "/opt/kiln/kiln.settings")).toBe(0);
+    expect(entry.out.join("").split("\n").slice(7, 9)).toStrictEqual(["Settings: the file MACHINE_GATE_SETTINGS names, else /opt/kiln/kiln.settings.", "Exit codes: the command's own once it ran; 0 for --help, --version, --mode and --reserve done; 2 when the"]);
     expect(await runs(fake, ["--help", "x"])).toBe(2);
     expect([fake.err, fake.commands]).toStrictEqual([[`error: kiln-gate: --help takes no other word (see: ${fake.script} --help)`], []]);
   });
@@ -479,6 +491,110 @@ describe("run", () => {
       .filter((file) => readFileSync(new URL(file, dir), "utf8").includes("(see: ${script} --help)"));
     // The control: the builder itself holds the form, so that the search can find it.
     expect(byHand).toStrictEqual(["words.ts"]);
+  });
+
+  it("gives every refusal the machine or its files cause exit 2, nothing run, and one line naming the cause, with no usage hint, which cannot help", async () => {
+    /** A refusal of the environment: how its fake is set up, then the words it runs, and its one line, whole. */
+    interface Refusal {
+      /** What is refused, as the row names it. */
+      readonly cause: string;
+      /** Puts the fake in that state; the words the run is given. */
+      readonly setUp: (fake: Machine) => readonly string[];
+      /** The one line the run says, whole. */
+      readonly line: (fake: Machine) => string;
+    }
+    const refusals: readonly Refusal[] = [
+      {
+        cause: "the lock's directory others may write in, for a run",
+        setUp: (fake) => {
+          shut(dirname(fake.lock), 0o777);
+          return ["--heavy", "x"];
+        },
+        line: (fake) => `error: kiln-gate: the lock ${fake.lock} cannot be kept there: its directory ${dirname(fake.lock)} is writable by others; the command was not run`,
+      },
+      {
+        cause: "the lock's directory others may write in, for a reservation",
+        setUp: (fake) => {
+          shut(dirname(fake.lock), 0o777);
+          return ["--reserve", String(SELF), "--for", "1h"];
+        },
+        line: (fake) => `error: kiln-gate: the lock ${fake.lock} cannot be kept there: its directory ${dirname(fake.lock)} is writable by others; no reservation made`,
+      },
+      {
+        cause: "a store others may write in, for a run",
+        setUp: (fake) => {
+          mkdirSync(fake.state, { mode: 0o700 });
+          shut(fake.state, 0o777);
+          return ["--heavy", "x"];
+        },
+        line: (fake) => `error: kiln-gate: the store ${fake.state} cannot be used: ${fake.state} is writable by others; the command was not run`,
+      },
+      {
+        cause: "a store others may write in, for a mode",
+        setUp: (fake) => {
+          away(fake);
+          shut(fake.state, 0o777);
+          return ["--mode", "set", "away"];
+        },
+        line: (fake) => `error: kiln-gate: the store ${fake.state} cannot be used: ${fake.state} is writable by others; no mode set`,
+      },
+      {
+        cause: "a store that refuses a write for another reason than want of space",
+        setUp: (fake) => {
+          fake.writeRefusals.push(systemError("EIO", "write"));
+          return ["--heavy", "x"];
+        },
+        line: (fake) => `error: kiln-gate: the store ${fake.state} cannot be written: ${systemError("EIO", "write").message}; the command was not run`,
+      },
+      {
+        cause: "a link planted at a place's path",
+        setUp: (fake) => {
+          symlinkSync(dirname(fake.lock), `${fake.lock}.measure`);
+          return ["--heavy", "x"];
+        },
+        line: (fake) => `error: kiln-gate: ${fake.lock}.measure is no directory the lock made: left alone, since the lock removes only what it made; the command was not run`,
+      },
+      {
+        cause: "a waiting room others may write in",
+        setUp: (fake) => {
+          Object.assign(fake.env, { KILN_CALM_PROCESS: "calmtest" });
+          mkdirSync(`${fake.lock}.measure`, { mode: 0o700 });
+          shut(`${fake.lock}.measure`, 0o777);
+          return ["--measure", "x"];
+        },
+        line: (fake) => `error: kiln-gate: the waiting room cannot be used: ${fake.lock}.measure is writable by others; the command was not run`,
+      },
+      {
+        cause: "a disturber named as the lock's own process",
+        setUp: (fake) => {
+          const file = join(dirname(fake.lock), "disturbers");
+          writeFileSync(file, "kilnhost\n");
+          Object.assign(fake.env, { KILN_DISTURBERS_FILE: file });
+          Object.assign(fake.readings, { self: "kilnhost" });
+          mkdirSync(fake.state, { recursive: true });
+          writeFileSync(join(fake.state, "mode"), "shared\n");
+          return ["--measure", "x"];
+        },
+        line: () => "error: kiln-gate: a disturber is named as this lock's own process ('kilnhost'), which every run of the lock carries, so a measure would wait on itself for ever; the command was not run",
+      },
+    ];
+    const seen = await Promise.all(
+      refusals.map(async ({ cause, setUp, line }) => {
+        const fake = machine();
+        const code = await runs(fake, setUp(fake));
+        for (const dir of [dirname(fake.lock), fake.state, `${fake.lock}.measure`]) {
+          if (existsSync(dir) && statSync(dir).isDirectory()) {
+            chmodSync(dir, 0o700);
+          }
+        }
+        return [cause, code, fake.err.filter((said) => said.startsWith("error:")), fake.commands, line(fake)];
+      }),
+    );
+    expect(seen.map(([cause, code, said, commands]) => [cause, code, said, commands])).toStrictEqual(seen.map(([cause, , , , line]) => [cause, 2, [line], []]));
+  });
+
+  it("builds every refusal of the environment through its one builder, which gives no hint", () => {
+    expect(refusalLine("kiln-gate", "the store /s cannot be used: /s is writable by others; the command was not run")).toBe("error: kiln-gate: the store /s cannot be used: /s is writable by others; the command was not run");
   });
 
   it("tells a usage line from a line out of its form: the law's own refusals", () => {
@@ -838,7 +954,7 @@ describe("run", () => {
       expect(await run(["p", "--gpu", flag, "x"], io)).toBe(0);
       expect([heldWhileWaiting, both, marks]).toStrictEqual([false, [true, true], [true]]);
       expect(waits(fake)).toStrictEqual([["gpu", "a GPU run is going"]]);
-      expect(fake.err).toStrictEqual([`kiln-gate: waiting, ${flag.slice(2)} on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody, GPU held by: cargo test -p kiln-gpu)`]);
+      expect(fake.err).toStrictEqual([`kiln-gate: waiting, ${flag.slice(2)} on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody, GPU held by: cargo test -p kiln-gpu)`]);
     }
   });
 
@@ -849,7 +965,7 @@ describe("run", () => {
     writeFileSync(join(gpu, "pid"), "77");
     expect(await runs(fake, ["--light", "--gpu", "x"])).toBe(0);
     expect([fake.commands.length, existsSync(gpu), fake.sleeps.length]).toStrictEqual([1, false, 1]);
-    expect(fake.err).toStrictEqual(["kiln-gate: waiting, light on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody, GPU held by: nobody)"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, light on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody, GPU held by: nobody)"]);
   });
 
   it("shows the holders' commands in the waiting line escaped and cut at HOLDER_SHOWN characters, one line whatever they hold", async () => {
@@ -872,7 +988,7 @@ describe("run", () => {
     const shown = `sh -c 'a\\u000ab'\\u001b[2J\\u202e${"x".repeat(184)}…`;
     expect(HOLDER_SHOWN).toBe(200);
     await runs(fake, ["--light", "--gpu", "x"]);
-    expect(fake.err[0]).toBe(`kiln-gate: waiting, light on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: ${shown}, GPU held by: ${shown})`);
+    expect(fake.err[0]).toBe(`kiln-gate: waiting, light on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: ${shown}, GPU held by: ${shown})`);
   });
 
   it("says a holder whose command cannot be read in the waiting line, with why", async () => {
@@ -891,7 +1007,7 @@ describe("run", () => {
     );
     await runs(fake, ["--light", "--gpu", "x"]);
     const unread = "a run whose command cannot be read (is a directory)";
-    expect(fake.err[0]).toBe(`kiln-gate: waiting, light on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: ${unread}, GPU held by: ${unread})`);
+    expect(fake.err[0]).toBe(`kiln-gate: waiting, light on the GPU (a GPU run is going, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: ${unread}, GPU held by: ${unread})`);
   });
 
   it("refuses, in the fake, a message that is not one line or holds a character escaped writes as an escape", () => {
@@ -1010,7 +1126,7 @@ describe("run", () => {
       writeFileSync(slots, "3\n");
     });
     expect(await run(["p", "--light", "x"], io)).toBe(0);
-    expect([place, fake.err[0], waits(fake)]).toStrictEqual(["1,2,3", "kiln-gate: waiting, light (2 of 2 light slots are taken, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)", [["held", "2 of 2 light slots are taken"]]]);
+    expect([place, fake.err[0], waits(fake)]).toStrictEqual(["1,2,3", "kiln-gate: waiting, light (2 of 2 light slots are taken, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)", [["held", "2 of 2 light slots are taken"]]]);
     expect(existsSync(`${fake.lock}.light.3`)).toBe(false);
     // A count the file does not hold is said, and the default's two slots apply.
     fake.err.splice(0);
@@ -1032,7 +1148,23 @@ describe("run", () => {
       fake.readings.kib = 12 * 1_048_576;
     });
     expect(await runs(fake, ["x"])).toBe(0);
-    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (free memory 29% of at least 30%, free disk 11.9 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (free memory under its floor, free memory 29% of at least 30%, free disk 11.99 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)"]);
+  });
+
+  it("says the free disk at the hundredth of its floor, rounded down, in GiB: 12.29 GiB free of at least 12.25 reads as admitted, never as 12.2", async () => {
+    const fake = machine();
+    writeFileSync(fake.env["KILN_DISK_FLOOR_FILE"] ?? "", "12.25");
+    // 12.29 GiB and a little more: 12.25 GiB is 12_845_056 KiB, and 41_943 KiB is just over 0.04 GiB (41_943.04).
+    fake.readings.kib = 12_845_056 + 41_944;
+    fake.started.set(7, "s7");
+    mkdirSync(fake.lock);
+    writeFileSync(join(fake.lock, "pid"), "7");
+    writeFileSync(join(fake.lock, "command"), "cargo test\n");
+    fake.steps.push(() => {
+      rmSync(fake.lock, { recursive: true });
+    });
+    expect(await runs(fake, ["x"])).toBe(0);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (the places it may take are held, free memory 50% of at least 30%, free disk 12.29 GiB of at least 12.25 GiB, load 1.0 of at most 15, lock held by: cargo test)"]);
   });
 
   it("leaves out a ticket whose waiter's pid no process can have, said with its file, and runs behind it", async () => {
@@ -1076,7 +1208,7 @@ describe("run", () => {
     });
     expect(await run(["p", "x"], io)).toBe(143);
     // The lock's rules read the processes too: unread, the base applies, said once.
-    expect(fake.err).toStrictEqual(["kiln-gate: rule 1, line 27, cannot be read: ps could not start (ENOENT): the base settings apply", "kiln-gate: waiting, heavy (free memory ?% of at least 30% (it cannot be read: memory_pressure could not start (ENOENT)), free disk ? GiB of at least 12 (it cannot be read: df could not start (ENOENT)), load ? of at most 15 (it cannot be read: sysctl could not start (ENOENT); every run waits until it can, unless the load bound is off: load_ceiling = off in the settings, or KILN_LOAD_CEILING=off), lock held by: nobody)", "kiln-gate: ended by a signal while it waited; the command was not run"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: rule 1, line 27, cannot be read: ps could not start (ENOENT): the base settings apply", "kiln-gate: waiting, heavy (free memory unread, free memory ?% of at least 30% (it cannot be read: memory_pressure could not start (ENOENT)), free disk ? GiB of at least 12 GiB (it cannot be read: df could not start (ENOENT)), load ? of at most 15 (it cannot be read: sysctl could not start (ENOENT); every run waits until it can, unless the load bound is off: load_ceiling = off in the settings, or KILN_LOAD_CEILING=off), lock held by: nobody)", "kiln-gate: ended by a signal while it waited; the command was not run"]);
     // Its waiting record says every unread reading's cause under its bound, its values null: one cause per absence.
     expect(logged(fake).filter((one) => one["event"] === "waiting").map((one) => [one["why"], one["free"], one["load"], one["kib"], one["unread"]])).toStrictEqual([
       ["free memory unread (memory_pressure could not start (ENOENT))", null, null, null, { memory: "memory_pressure could not start (ENOENT)", load: "sysctl could not start (ENOENT)", disk: "df could not start (ENOENT)" }],
@@ -1164,7 +1296,7 @@ describe("run", () => {
       `kiln-gate: ${fake.env["KILN_LOAD_CEILING_FILE"] ?? ""} holds no number with two decimals at most, nor off (high): ignored`,
       `kiln-gate: ${fake.env["KILN_MEMORY_FLOOR_FILE"] ?? ""} holds no whole percent from 0 to 100 (25.5): ignored`,
       `kiln-gate: ${fake.env["KILN_DISK_FLOOR_FILE"] ?? ""} holds no number with two decimals at most (lots): ignored`,
-      "kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 10.5 of at most 10, lock held by: nobody)",
+      "kiln-gate: waiting, heavy (load over its ceiling, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 10.5 of at most 10, lock held by: nobody)",
     ]);
   });
 
@@ -1178,7 +1310,7 @@ describe("run", () => {
       rmSync(fake.lock, { recursive: true });
     });
     expect(await runs(fake, ["x"])).toBe(0);
-    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: cargo test)"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (the places it may take are held, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: cargo test)"]);
     expect(waits(fake)).toStrictEqual([["held", "the places it may take are held"]]);
   });
 
@@ -1226,7 +1358,7 @@ describe("run", () => {
       },
     );
     expect(await runs(fake, ["x"])).toBe(0);
-    expect(fake.err[0]).toBe("kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: cargo test)");
+    expect(fake.err[0]).toBe("kiln-gate: waiting, heavy (the places it may take are held, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: cargo test)");
     expect(keptWhileUnread).toStrictEqual([true, true]);
     expect(fake.commands.map((started) => started.command)).toStrictEqual([["x"]]);
   });
@@ -1505,7 +1637,7 @@ describe("run, under the settings' name", () => {
     expect(fake.err).toStrictEqual([
       `orchard-gate: ${maxload} holds no number with two decimals at most, nor off (high): ignored`,
       `orchard-gate: ${join(fake.state, "queue", "bad.json")}: not JSON: left out of the store's reading`,
-      "orchard-gate: waiting, light (free memory 5% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)",
+      "orchard-gate: waiting, light (free memory under its floor, free memory 5% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)",
     ]);
   });
 });
@@ -1623,8 +1755,8 @@ describe("run, the classes", () => {
       // A link is refused by the guard of the lock's places, which runs before the room is entered; a room of this user's that others may write in passes that guard and is refused by the room's own check.
       const refusal =
         make === "open"
-          ? `error: kiln-gate: the waiting room cannot be used: ${room} is writable by others; the command was not run (see: ${fake.script} --help)`
-          : `error: kiln-gate: ${room} is no directory the lock made: left alone, since the lock removes only what it made; the command was not run (see: ${fake.script} --help)`;
+          ? `error: kiln-gate: the waiting room cannot be used: ${room} is writable by others; the command was not run`
+          : `error: kiln-gate: ${room} is no directory the lock made: left alone, since the lock removes only what it made; the command was not run`;
       expect([make, await runs(fake, ["--measure", "x"]), fake.err.filter((line) => line.startsWith("error:")), existsSync(join(room, "100")), events(fake)]).toStrictEqual([make, 2, [refusal], false, []]);
       // Nothing held after it: the lock's place is free.
       expect([make, existsSync(fake.lock)]).toStrictEqual([make, false]);
@@ -1946,8 +2078,8 @@ describe("run, its waits", () => {
     );
     expect(await runs(fake, ["--heavy", "x"])).toBe(0);
     expect(fake.err).toStrictEqual([
-      "kiln-gate: waiting, heavy (1 queued ahead, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)",
-      "kiln-gate: waiting, heavy (free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 99.0 of at most 15, lock held by: nobody)",
+      "kiln-gate: waiting, heavy (1 queued ahead, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)",
+      "kiln-gate: waiting, heavy (load over its ceiling, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 99.0 of at most 15, lock held by: nobody)",
     ]);
   });
 
@@ -1976,7 +2108,7 @@ describe("run, a store it cannot write", () => {
     expect([await runs(fake, ["--heavy", "x"]), fake.commands, fake.err]).toStrictEqual([
       2,
       [],
-      [`error: kiln-gate: the store ${fake.state} cannot be written: ${refusal.message}; the command was not run (see: ${fake.script} --help)`],
+      [`error: kiln-gate: the store ${fake.state} cannot be written: ${refusal.message}; the command was not run`],
     ]);
   });
 
@@ -1993,7 +2125,7 @@ describe("run, a store it cannot write", () => {
       rmSync(fake.state, { recursive: true, force: true });
     });
     const gone = systemError("ENOENT", "scandir", join(fake.state, "queue"));
-    expect([await runs(fake, ["--heavy", "x"]), fake.commands, fake.err.at(-1)]).toStrictEqual([2, [], `error: kiln-gate: the store ${fake.state} cannot be written: ${gone.message}; the command was not run (see: ${fake.script} --help)`]);
+    expect([await runs(fake, ["--heavy", "x"]), fake.commands, fake.err.at(-1)]).toStrictEqual([2, [], `error: kiln-gate: the store ${fake.state} cannot be written: ${gone.message}; the command was not run`]);
   });
 });
 
@@ -2010,7 +2142,7 @@ describe("run, a store whose path is a loop of links", () => {
     expect([await runs(fake, ["--heavy", "x"]), fake.commands, fake.err.at(-1), existsSync(fake.state)]).toStrictEqual([
       2,
       [],
-      `error: kiln-gate: the store ${fake.state} cannot be written: ${loop.message}; the command was not run (see: ${fake.script} --help)`,
+      `error: kiln-gate: the store ${fake.state} cannot be written: ${loop.message}; the command was not run`,
       false,
     ]);
   });
@@ -2167,7 +2299,7 @@ describe("run, the queue's admission", () => {
       rmSync(join(fake.state, "queue", "first.json"));
     });
     expect(await runs(fake, ["--light", "x"])).toBe(0);
-    expect(fake.err).toStrictEqual(["kiln-gate: waiting, light (2 queued ahead, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, light (2 queued ahead, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)"]);
   });
 
   it("counts only the free slots for a light run: one ticket ahead and one slot held wait", async () => {
@@ -2181,7 +2313,7 @@ describe("run, the queue's admission", () => {
       rmSync(join(fake.state, "queue", "first.json"));
     });
     expect(await runs(fake, ["--light", "x"])).toBe(0);
-    expect(fake.err).toStrictEqual(["kiln-gate: waiting, light (1 queued ahead, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, light (1 queued ahead, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)"]);
     expect(fake.commands.map((started) => started.command)).toStrictEqual([["x"]]);
   });
 
@@ -2193,7 +2325,7 @@ describe("run, the queue's admission", () => {
       rmSync(join(fake.state, "queue", "first.json"));
     });
     expect(await runs(fake, ["x"])).toBe(0);
-    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (1 queued ahead, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (1 queued ahead, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)"]);
   });
 
   it("says a waiting measure before the queue ahead of a heavy run", async () => {
@@ -2208,7 +2340,7 @@ describe("run, the queue's admission", () => {
       rmSync(join(fake.state, "queue", "first.json"));
     });
     expect(await runs(fake, ["x"])).toBe(0);
-    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (a measure waits, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)"]);
+    expect(fake.err).toStrictEqual(["kiln-gate: waiting, heavy (a measure waits, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)"]);
   });
 
   it("lets a measure go past the tickets queued, of its class or another", async () => {
@@ -2908,7 +3040,7 @@ describe("run, the measure guard", () => {
     const before = treeOf(dirname(fake.lock));
     expect(await runs(fake, ["--measure", "x"])).toBe(2);
     expect([fake.err, fake.commands, treeOf(dirname(fake.lock))]).toStrictEqual([
-      ["error: kiln-gate: a disturber is named as this lock's own process ('kilnhost'), which every run of the lock carries, so a measure would wait on itself for ever; the command was not run (see: kiln-gate.sh --help)"],
+      ["error: kiln-gate: a disturber is named as this lock's own process ('kilnhost'), which every run of the lock carries, so a measure would wait on itself for ever; the command was not run"],
       [],
       before,
     ]);
@@ -3141,7 +3273,7 @@ describe("run, the measure guard", () => {
     expect(fake.err).toStrictEqual([`kiln-gate: waiting, measure (${APP} is running, ${AT_REST})`, `kiln-gate: waiting, measure (${OTHER} is running, ${AT_REST})`]);
   });
 
-  it("logs each change of a measure's wait, and says it again only when the reason it prints changes: a disturber, then none, a move between bounds unsaid", async () => {
+  it("logs each change of a measure's wait, and says it again only when the reason it prints changes: a disturber, then none, then each bound of the machine that holds it", async () => {
     const fake = disturbed();
     fake.readings.processes = [listing(725, APP)];
     fake.steps.push(
@@ -3159,10 +3291,11 @@ describe("run, the measure guard", () => {
     );
     expect(await runs(fake, ["--measure", "x"])).toBe(0);
     expect(waits(fake)).toStrictEqual([["calm", `${APP} is running`], ["memory", "free memory under its floor"], ["load", "load over its ceiling"]]);
-    // A reason is never left on stderr once it has gone; the readings are a dated snapshot, said again only with a new reason.
+    // A reason is never left on stderr once it has gone: a move from one bound of the machine to another is a new reason, said with its readings.
     expect(fake.err).toStrictEqual([
       `kiln-gate: waiting, measure (${APP} is running, ${AT_REST})`,
-      "kiln-gate: waiting, measure (free memory 10% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)",
+      "kiln-gate: waiting, measure (free memory under its floor, free memory 10% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)",
+      "kiln-gate: waiting, measure (load over its ceiling, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 99.0 of at most 15, lock held by: nobody)",
     ]);
   });
 
@@ -3530,7 +3663,7 @@ describe("run, the measure guard", () => {
       expect([args, await runs(fake, args), fake.err, fake.commands, readFileSync(join(path, "keep.txt"), "utf8")]).toStrictEqual([
         args,
         2,
-        [`error: kiln-gate: ${path} holds keep.txt, which the lock never writes: left alone, since the lock removes only what it made; the command was not run (see: kiln-gate.sh --help)`],
+        [`error: kiln-gate: ${path} holds keep.txt, which the lock never writes: left alone, since the lock removes only what it made; the command was not run`],
         [],
         "the user's data\n",
       ]);
@@ -3593,7 +3726,7 @@ describe("run, the measure guard", () => {
     shut(dirname(fake.lock), 0o777);
     expect([await runs(fake, ["--heavy", "x"]), fake.err, fake.commands, existsSync(fake.lock), existsSync(`${fake.lock}.state`)]).toStrictEqual([
       2,
-      [`error: kiln-gate: the lock ${fake.lock} cannot be kept there: its directory ${dirname(fake.lock)} is writable by others; the command was not run (see: kiln-gate.sh --help)`],
+      [`error: kiln-gate: the lock ${fake.lock} cannot be kept there: its directory ${dirname(fake.lock)} is writable by others; the command was not run`],
       [],
       false,
       false,
@@ -3602,7 +3735,7 @@ describe("run, the measure guard", () => {
     shut(dirname(reserving.lock), 0o777);
     expect([await runs(reserving, ["--reserve", String(SELF), "--for", "1h"]), reserving.err, existsSync(`${reserving.lock}.measure`)]).toStrictEqual([
       2,
-      [`error: kiln-gate: the lock ${reserving.lock} cannot be kept there: its directory ${dirname(reserving.lock)} is writable by others; no reservation made (see: kiln-gate.sh --help)`],
+      [`error: kiln-gate: the lock ${reserving.lock} cannot be kept there: its directory ${dirname(reserving.lock)} is writable by others; no reservation made`],
       false,
     ]);
     chmodSync(dirname(reserving.lock), 0o700);
@@ -3617,7 +3750,7 @@ describe("run, the measure guard", () => {
     symlinkSync(target, `${fake.lock}.measure`);
     expect([await runs(fake, ["--heavy", "x"]), fake.err, fake.commands, readdirSync(target)]).toStrictEqual([
       2,
-      [`error: kiln-gate: ${fake.lock}.measure is no directory the lock made: left alone, since the lock removes only what it made; the command was not run (see: kiln-gate.sh --help)`],
+      [`error: kiln-gate: ${fake.lock}.measure is no directory the lock made: left alone, since the lock removes only what it made; the command was not run`],
       [],
       ["keep.txt"],
     ]);

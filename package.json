@@ -9,7 +9,7 @@
   "bin": { "machine-gate": "./machine-gate" },
   "files": ["machine-gate", "dist/", "README.md", "CHANGELOG.md", "LICENSE*"],
   "os": ["darwin"],
-  "engines": { "node": ">=22.18" },
+  "engines": { "node": "^22.18.0 || >=23.6.0" },
   "packageManager": "pnpm@10.18.3",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
