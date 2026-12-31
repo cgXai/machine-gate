@@ -1799,6 +1799,63 @@ describe("run, the classes", () => {
     }
   });
 
+  /**
+   * Ageing orders the queue of one class, and nothing more: a heavy run waiting past it still waits for a waiting
+   * measure, a live reservation made again at its end, and the GPU slot's holder. Each test waits four hourly polls,
+   * past the ageing, which it first asserts, so that a run let through by its age shows as a start before the fourth.
+   */
+  const HOUR = 3_600_000;
+
+  it("holds a heavy run aged past the ageing while a measure waits: ageing orders a class, never past the door", async () => {
+    expect(AGEING_MS < 4 * HOUR).toBe(true);
+    const fake = machine();
+    fake.env["KILN_POLL"] = "3600";
+    fake.started.set(8, "s8");
+    mkdirSync(`${fake.lock}.measure`, { recursive: true });
+    writeFileSync(join(`${fake.lock}.measure`, "8"), "");
+    fake.steps.push(() => undefined, () => undefined, () => undefined, () => {
+      rmSync(join(`${fake.lock}.measure`, "8"));
+    }, () => undefined);
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([fake.sleeps, waits(fake), logged(fake).find((record) => record["event"] === "started")?.["waitedMs"]]).toStrictEqual([[HOUR, HOUR, HOUR, HOUR], [["measure", "a measure waits"]], 4 * HOUR]);
+  });
+
+  it("holds a heavy run aged past the ageing while a reservation made again at its end holds", async () => {
+    expect(AGEING_MS < 4 * HOUR).toBe(true);
+    const fake = machine();
+    fake.env["KILN_POLL"] = "3600";
+    fake.started.set(8, "s8");
+    const entry = join(`${fake.lock}.measure`, "8");
+    mkdirSync(`${fake.lock}.measure`, { recursive: true });
+    writeFileSync(entry, `${reservationLine(START / 1000 - 60, START / 1000 + 2 * 3600, "s8")}\n`);
+    fake.steps.push(() => undefined, () => {
+      writeFileSync(entry, `${reservationLine(START / 1000 + 2 * 3600, START / 1000 + 6 * 3600, "s8")}\n`);
+    }, () => undefined, () => {
+      rmSync(entry);
+    }, () => undefined);
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([fake.sleeps, waits(fake), logged(fake).find((record) => record["event"] === "started")?.["waitedMs"]]).toStrictEqual([[HOUR, HOUR, HOUR, HOUR], [["reservation", "a reservation holds"]], 4 * HOUR]);
+  });
+
+  it("holds a heavy GPU run aged past the ageing while light GPU runs take the GPU in turn: the GPU slot goes by each class's order alone", async () => {
+    expect(AGEING_MS < 4 * HOUR).toBe(true);
+    const fake = machine();
+    fake.env["KILN_POLL"] = "3600";
+    const gpu = `${fake.lock}.gpu`;
+    fake.started.set(7, "s7");
+    fake.started.set(9, "s9");
+    mkdirSync(gpu);
+    writeFileSync(join(gpu, "pid"), "7");
+    fake.steps.push(() => undefined, () => {
+      // The first light GPU run ends, and a second one takes the GPU before the heavy run's next poll.
+      writeFileSync(join(gpu, "pid"), "9");
+    }, () => undefined, () => {
+      rmSync(gpu, { recursive: true });
+    }, () => undefined);
+    expect(await runs(fake, ["--heavy", "--gpu", "x"])).toBe(0);
+    expect([fake.sleeps, waits(fake), logged(fake).find((record) => record["event"] === "started")?.["waitedMs"]]).toStrictEqual([[HOUR, HOUR, HOUR, HOUR], [["gpu", "a GPU run is going"]], 4 * HOUR]);
+  });
+
   it("gives a light slot back when a measure entered the room as it took it", async () => {
     const fake = machine();
     fake.started.set(8, "s8");

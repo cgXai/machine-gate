@@ -41,13 +41,17 @@
  *   with no control of their own, milliseconds after the listing; and a process the measured command starts inside
  *   such a bundle counts in its share, which fails safe;
  * - the file is read once per run: a change while a measure waits takes effect at the next run;
+ * - the lock's own processes are told apart by name alone (`LOCK_OWN`), so work outside the lock under one of those
+ *   names, Node's included, is never seen;
  * - nothing else of the user's use of the machine is watched.
  */
 
+import { basename } from "node:path";
 import { escaped } from "../escaped.ts";
 import { idleShare, shareOf, type Idleness } from "./idle-app.ts";
 import { failureSaid, type Answer } from "./query.ts";
 import { INVALIDATED_EXIT } from "./exits.ts";
+import { DISK_QUERY, LOAD_QUERY, MEMORY_QUERY } from "./readings.ts";
 import { markdownProse } from "./words.ts";
 
 /** How often a measure's run reads the processes, in ms. */
@@ -137,9 +141,18 @@ const GUARD_OWN: readonly string[] = ["env", "ps"];
 
 /**
  * The processes the lock itself runs while a measure waits: its own Node, its waiting peers' and a reservation's
- * keeper's (`KEEPER`, run by the same Node); as disturbers, every measure would wait on the lock for ever.
+ * keeper's (`KEEPER`, run by the same Node); the programs the launcher runs before a new run's Node starts (`sh`, its
+ * interpreter, and the commands it starts), held to the launcher by a test; and the readings each waiting run makes
+ * at each poll, by the basename of the program `env` starts for each; as disturbers, a measure would wait on the lock.
  */
-const LOCK_OWN: readonly string[] = ["node"];
+const LOCK_OWN: readonly string[] = [
+  "node",
+  "sh",
+  "readlink",
+  "dirname",
+  "awk",
+  ...[MEMORY_QUERY, LOAD_QUERY, DISK_QUERY].map(([, args]) => basename(args[1])),
+];
 
 /**
  * Why a name is refused, in the order `wrongWith` tries them, the first that holds said: the one table the README's
@@ -152,7 +165,7 @@ export const NAME_REFUSALS: readonly { readonly why: string; readonly among: boo
   { why: "a slash, where a name is a basename", among: false, refuses: (name) => name.includes("/") },
   { why: "a character ps does not print as is, outside printable ASCII", among: false, refuses: (name) => !/^[\x20-\x7e]*$/u.test(name) },
   { why: "a process the guard itself starts at each reading", among: false, refuses: (name) => GUARD_OWN.includes(name) },
-  { why: "a process the lock itself runs while a measure waits (its Node, a reservation's keeper)", among: false, refuses: (name) => LOCK_OWN.includes(name) },
+  { why: "a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper)", among: false, refuses: (name) => LOCK_OWN.includes(name) },
   // A value runs to the end of its line: `Backup Agent # nightly` would name a process that never runs.
   { why: "a blank then #, which starts no comment after a name", among: false, refuses: (name) => /\s#/u.test(name) },
   { why: "an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>)", among: false, refuses: (name) => MARK_LIKE.test(name) },

@@ -90,8 +90,12 @@ What this pre-alpha does not do yet, each planned for 0.1.0 unless it says other
 - **macOS only.** Linux readers are planned for 0.2.0: memory, load and disk, and the largest pid a process can have
   (macOS's 99999, `PID_MOST`; Linux's, below `pid_max`, at most 4194303).
 - **Waiting runs keep polling during a measure.** While a measure holds the machine, every waiting run still reads the
-  machine and lists its processes at each poll (5 seconds by default): about 1.2% of one core for ten waiting runs,
-  measured on 2026-12-25 on macOS. They are to go quiet while a measure waits or runs.
+  machine and the start time of each other waiting run at each poll (5 seconds by default): about 1.2% of one core for
+  ten waiting runs, measured on 2026-12-25 on macOS. They are to go quiet while a measure waits or runs.
+- **The lock's own cost grows with the queue.** At each poll, every waiting run reads the machine, then the start
+  time of every other waiting run, one `/bin/ps` each, to tell a live waiter from a gone one (a light or heavy run also
+  reads so each entry of the waiting room): n waiting runs start about n × n of these readings between them at each
+  poll. One reading of the processes per poll, whatever the queue, is planned; its release is not set yet.
 - **No status command.** The waiting line of each run, and the event log, are the only views of the queue.
 - **How short a burst of a disturber admitted idle goes unseen** is not measured yet.
 - **No `recipes/` yet** (a pre-push hook, CI, several coding agents on one workstation).
@@ -116,7 +120,10 @@ cause (a store, a lock's directory or a place it cannot use) names the cause and
 
 - **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless
   priorities rank them (`priorities_file`, below): each run is charged by its own settings and writes its charge on its
-  ticket, and every run orders the queue from the tickets alone. A light or heavy run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
+  ticket, and every run orders the queue from the tickets alone. A light or heavy run waiting more than 3 hours goes first
+  within its class: a waiting measure and a live reservation still hold it back for as long as they last, a reservation
+  made again at its end included, and the GPU slot goes by the order of each class alone, so a heavy GPU run may wait
+  while light GPU runs take the GPU in turn. Measures are not ranked: two waiting measures race at their next poll, so
   the later one may start first. A run whose waiting process has died is removed from the queue by the next run that reads it. A
   waiting run whose process is stopped (Ctrl-Z, or a `SIGSTOP`) is passed over while `ps` reads it as stopped, its
   place in the queue kept for when it runs again; so is a waiting measure, never one that holds its place, which
@@ -174,7 +181,7 @@ lines starting with `#` are left out, and a line holding any of these refuses th
 - a slash, where a name is a basename;
 - a character ps does not print as is, outside printable ASCII;
 - a process the guard itself starts at each reading;
-- a process the lock itself runs while a measure waits (its Node, a reservation's keeper);
+- a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper);
 - a blank then #, which starts no comment after a name;
 - an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = &lt;name&gt;);
 - given twice;
@@ -194,9 +201,10 @@ Measures wait in `<lock>.measure/`, one entry per waiting measure; the directory
 `machine-gate` reads one settings file: the one `MACHINE_GATE_SETTINGS` names, else
 `$XDG_CONFIG_HOME/machine-gate/settings`, else `~/.config/machine-gate/settings`. `MACHINE_GATE_SETTINGS` is read before
 any settings, so its name is fixed: `prefix` never renames it. It holds `key = value` lines and `#`
-comments, every key below known and given at most once, its value in its range; anything else is refused with one
-`error:` line naming the file and the line, exit 2, the command not run; that line starts with the default name,
-`machine-gate`, since the refused file's own `name` is not read. An empty file, or a missing per-user file, means the
+comments (a `#` starts a comment only as the first character of a line other than a blank: after a value it is part of
+the value, so that `disturbers_file = d # x` names the file `d # x`), every key below known and given at most once, its
+value in its range; anything else is refused with one `error:` line naming the file and the line, exit 2, the command
+not run; that line starts with the default name, `machine-gate`, since the refused file's own `name` is not read. An empty file, or a missing per-user file, means the
 defaults; a file `MACHINE_GATE_SETTINGS` names that does not exist is refused, exit 2, so that a mistyped name never
 runs on the defaults, out of the lock the others share. A path is absolute, under `~/`, or relative to the settings file's directory.
 `~/`, and every default path under it, is the home directory the system's user database gives, not `$HOME`, so that
@@ -207,7 +215,8 @@ and let the sandbox run `/bin/ps`, which every run needs (see Start rules).
 The run classes are mechanism, fixed. What is yours is in the file: the bounds, the slots, the disturbers, the modes and
 the rules that choose them, and the names: `prefix` sets the prefix of every variable below, and `name` the word every
 message starts with (after `error: ` for an error). Two outputs are not messages and carry no name: `--help` prints the
-usage under the command as you ran it, and `--mode show` prints the mode alone, for a script to read; `--mode set` and
+usage under the command as you ran it, and `--mode show` prints one line for a script to read, `<mode> (<how>)`: the
+active mode, or `base` when no mode applies (so no mode may be named `base`), then what chose it; `--mode set` and
 `--mode clear` print nothing on success. Three lines come before any settings are read, so they say `machine-gate` whatever `name` is: the launcher's
 refusal of a missing or too old Node, a module that cannot load, and an error in the settings file itself; a failure
 whose settings cannot be read after it says `machine-gate` too.
@@ -261,7 +270,7 @@ twice.
 | `name` | name | `machine-gate` | a name of lowercase letters, digits and hyphens, starting with a letter, 40 characters at most | `acme-gate` | no | the tool's name |
 | `lock` | path | `~/.local/state/machine-gate/lock` | a path as for `path`, whose last part is a name: not `~`, `.`, `..`, nor ending in `/` | `~/.local/state/acme-gate/lock` | no | our choice: per user, under the state directory of the XDG Base Directory specification |
 | `state_dir` | path | `~/.local/state/machine-gate` | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.cache/acme-gate` | no | our choice: the state directory of the XDG Base Directory specification |
-| `poll` | seconds | `5` | a number of seconds from 0.1 to 86400 (one day): digits, then at most one point and three digits | `1` | yes | our choice: a turn is taken within seconds, at one reading of the machine per poll |
+| `poll` | seconds | `5` | a number of seconds from 0.1 to 86400 (one day): digits, then at most one point and three digits | `1` | yes | our choice: a turn is taken within seconds, at one reading of the machine, and of each other waiting run's start time, per poll |
 | `shared_poll` | seconds | `2` | a number of seconds from 0.1 to 86400 (one day): digits, then at most one point and three digits | `0.5` | no | our choice: a disturber that starts during a measure is seen within seconds |
 | `read_timeout` | seconds | `10` | a number of seconds from 1 to 20: digits, then at most one point and three digits | `15` | no | estimate, to check: ps answered in well under a second on the machines it was measured on; the other readings are not measured |
 | `idle_share` | number | `2` | a share of one core in percent, above 0 and at most 100: digits, then at most one point and one digit | `5` | yes | estimate, to check: an app at rest uses a few percent of one core at most |
@@ -274,7 +283,7 @@ twice.
 | `light_slots` | whole number | `2` | a count of light slots from 1 to 8 | `3` | yes | our choice: two short checks beside one heavy run |
 | `light_slots_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.local/state/acme-gate/light-slots` | no | none: no file |
 | `disturbers_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/machine-gate/disturbers` | no | none: no disturbers |
-| `calm_process` | text | none | a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = &lt;name&gt;) | `Backup Agent` | no | none: no calm process |
+| `calm_process` | text | none | a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = &lt;name&gt;) | `Backup Agent` | no | none: no calm process |
 | `tolerate` | names | none | a list of process names, separated by commas, each given once, each as a process is (calm_process) | `Media Player, Chat` | yes | none: no app tolerated |
 | `priorities_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/acme-gate/priorities.json` | no | none: every run of the same priority |
 | `urgent_floor` | whole number | none | a whole number from 0 to 100: digits only, no sign, point, exponent or leading zero | `70` | no | none: light runs by arrival alone |
@@ -404,6 +413,10 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 - exit 75 alone does not tell an invalidated run from a command that itself exited 75, which the lock passes through like any other code: the `invalidated` field of the `ended` record, or the `measure invalidated` line on stderr, decides;
 - its cost: one `ps` of every process every `shared_poll` (2 seconds by default), and one more for the shares while a disturber admitted idle runs beside the measure. Measured 2026-12-20 on one Mac under load (549 processes, five runs of `/usr/bin/time -p env LC_ALL=C ps -A -o pid=,ppid=,comm=`): 0.03 to 0.05 s of wall time, 0.00 s of user time and 0.02 to 0.03 s of system time per `ps`, about 1 to 1.5% of one core at one reading every 2 seconds; not yet measured on an idle machine;
 - each reading is given `read_timeout` (10 seconds by default), the `ps` of each start time included, about 200 times what one took; a reading that hangs delays its poll, and the signals the run answers, by up to that bound, unless its command cannot be killed: one in an uninterruptible kernel wait holds the run until the kernel releases it (review only: no test can make such a wait);
+- the lock's own processes are told apart by their names alone: `node`, the launcher's programs (`sh`, `readlink`,
+  `dirname`, `awk`) and the waiting runs' readings (`memory_pressure`, `sysctl`, `df`) are never disturbers, so work
+  outside the lock under one of those names is never seen, Node's test runners, type checkers and bundlers included;
+  to hold such work back from a measure, run it through the lock;
 - nothing else of the machine's use is watched, and no process is signalled, paused or asked anything, but the readings the guard starts, each killed past its `read_timeout`.
 
 ## Exit codes
@@ -443,6 +456,8 @@ Every error is one line on stderr, starting `error:`.
   or 127. A check before the wait is planned for 0.1.0.
 - **No sharing of a state directory across versions.** The files of its store and its places carry no format yet
   (planned for 0.1.0): stop every run of the old version before you switch, so that no two versions read one store.
+  Each ticket file holds a `declared` field, what its run needs (one core, no memory, no time), kept for another reader
+  of the same queue and not read by the admission; like the rest of the store, it is outside the package's versioning.
 
 ## Mechanism versus policy
 

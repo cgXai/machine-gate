@@ -25,11 +25,12 @@ describe("the README's figures", () => {
       `every \`shared_poll\` (${String(SHARED_POLL_MS / 1000)} seconds by default)`,
       `\`idle_share\` (${String(IDLE_SHARE)}% by default)`,
       `\`read_timeout\` (${String(READ_TIMEOUT_MS / 1000)} seconds by default)`,
-      `A light or heavy run waiting more than ${String(AGEING_MS / 3_600_000)} hours goes first`,
+      `A light or heavy run waiting more than ${String(AGEING_MS / 3_600_000)} hours goes first within its class: a waiting measure and a live reservation still hold it back for as long as they last, a reservation made again at its end included, and the GPU slot goes by the order of each class alone, so a heavy GPU run may wait while light GPU runs take the GPU in turn.`,
       "Measures are not ranked: two waiting measures race at their next poll, so the later one may start first.",
       "A window reads the local time of each run's own process, as its `TZ` sets it",
       `at most ${String(MAX_RESERVATION_S / 3600)} h`,
       `up to \`light_slots\` light runs (${KEYS.light_slots.fallback} by default, 1 to ${String(MOST_LIGHT_SLOTS)})`,
+      "**The lock's own cost grows with the queue.** At each poll, every waiting run reads the machine, then the start time of every other waiting run, one `/bin/ps` each, to tell a live waiter from a gone one (a light or heavy run also reads so each entry of the waiting room): n waiting runs start about n × n of these readings between them at each poll.",
     ];
     expect(sentences.filter((sentence) => !README.includes(sentence))).toStrictEqual([]);
     // The control: a figure the README does not state is found missing, so that the search above can fail.

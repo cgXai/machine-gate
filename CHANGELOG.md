@@ -39,6 +39,13 @@ changes; that rule is held by review, not by a check.
   settings file, the variables and the log) and what not (the store's and the places' files, the modules of `dist/`),
   and that until 1.0 any release, pre-releases included, may break it, where they said breaks stopped at 0.1.0; that
   each break opens with **Breaking** is held by review.
+- **Breaking**: a settings file with a mode named `base` (`[mode base]`) is refused, exit 2: `base` is the word
+  `--mode show` prints when no mode applies. The README gives the line `--mode show` prints as it is, `<mode> (<how>)`,
+  where it said the mode alone.
+- **Breaking**: the disturbers file and `calm_process` refuse the programs the launcher runs (`sh`, `readlink`,
+  `dirname`, `awk`) and the readings each waiting run makes (`memory_pressure`, `sysctl`, `df`), which the lock itself
+  runs while a measure waits, as they refuse `node`. The README says that work outside the lock under one of those
+  names, Node's included, is never seen by the measure guard.
 
 ### Fixed
 
@@ -81,6 +88,17 @@ changes; that rule is held by review, not by a check.
   version passed and that program ran.
 - The launcher and `engines` (`^22.18.0 || >=23.6.0`) refuse Node 23.0 to 23.5, which strip no types by default, so
   that a clone's TypeScript entry failed under them with a stack trace instead of one line and exit 2.
+- The README says that the lock's own cost grows with the queue: at each poll every waiting run reads, with one
+  `/bin/ps` each, the start time of every other waiting run, where the `poll` key's basis said one reading of the
+  machine per poll.
+- The README says that a run waiting more than 3 hours goes first within its class only: a waiting measure and a live
+  reservation still hold it back, and the GPU slot goes by each class's order alone.
+- The README says that a `#` after a value in the settings file is part of the value, not a comment.
+- The README says that the `declared` field of each ticket file, like the rest of the store, is outside the package's
+  versioning.
+- The changelog of 0.1.0-alpha.1 lists as shipped a pid bound on Linux, above 4194303: that version runs on macOS only,
+  where a ticket naming a pid above 99999 is left out, and the Linux bound comes with the Linux readers planned for
+  0.2.0.
 - The README shows the `<name>` of the idle-mark refusal and of `calm_process`'s range, which a page dropped as an
   unknown tag: the blocks it takes from the code write `<`, `>` and `&` as entities outside code spans.
 - A floor's or the ceiling's file (`memory_floor_file`, `load_ceiling_file`, `disk_floor_file`, `light_slots_file`)

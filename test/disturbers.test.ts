@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { describe, expect, it } from "vitest";
 import { escaped } from "../src/escaped.ts";
 import { disturbedLine, disturbersOf, firstStarted, inTree, ownDisturber, invalidatedLine, processesOf, running, seen, SHARED_POLL_MS, turnedBusy, type Process } from "../src/lock/disturbers.ts";
 import { INVALIDATED_EXIT } from "../src/lock/exits.ts";
 import { MACOS_BUNDLE, type Idleness } from "../src/lock/idle-app.ts";
+import { DISK_QUERY, LOAD_QUERY, MEMORY_QUERY } from "../src/lock/readings.ts";
 
 /** A name no real process has. */
 const APP = "orchard-test-app-1";
@@ -58,7 +61,7 @@ describe("disturbersOf", () => {
 
   it("refuses the lock's own processes and the guard's, which every measure would wait on, and a blank then # after a name", () => {
     const cases: readonly (readonly [string, string])[] = [
-      ["node\n", "line 1: a process the lock itself runs while a measure waits (its Node, a reservation's keeper): 'node'"],
+      ["node\n", "line 1: a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper): 'node'"],
       ["ps\n", "line 1: a process the guard itself starts at each reading: 'ps'"],
       ["env\n", "line 1: a process the guard itself starts at each reading: 'env'"],
       [`${APP} # nightly\n`, `line 1: a blank then #, which starts no comment after a name: '${APP} # nightly'`],
@@ -68,6 +71,30 @@ describe("disturbersOf", () => {
     // Their neighbours are names: a # inside a word, names that only start like the lock's own, and the shell and
     // sleep a keeper written in the shell would run, which the lock runs no more.
     expect(disturbersOf(TOOL, "C#\nnodes\nzsh\nsleep\n", "/s/d")).toStrictEqual({ names: ["C#", "nodes", "zsh", "sleep"] });
+  });
+
+  it("refuses the programs the launcher runs and the readings each waiting run makes, and says in the README that work under those names goes unseen", () => {
+    // The launcher's programs, read from the launcher itself: its shebang's interpreter, and each word a command
+    // substitution or a pipe starts, but the shell's own builtins (review: the builtins the launcher calls so).
+    const launcher = readFileSync(new URL("../machine-gate", import.meta.url), "utf8");
+    const builtins = new Set(["cd", "command"]);
+    const started = Array.from(launcher.matchAll(/(?:\$\(|\| *)([a-z][a-z0-9_-]*)/gu), (match) => match[1] ?? "");
+    const programs = [basename(/^#!(\S+)/u.exec(launcher)?.[1] ?? ""), ...new Set(started.filter((word) => !builtins.has(word)))];
+    // The control: the search finds the pipe's awk, so that a program it misses is not read as absent.
+    expect(started.includes("awk")).toBe(true);
+    // The readings, as `env` starts each: the program after its locale.
+    const readings = [MEMORY_QUERY, LOAD_QUERY, DISK_QUERY].map(([, args]) => basename(args[1]));
+    const why = "a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper)";
+    expect([...programs, ...readings].map((name) => disturbersOf(TOOL, `${name}\n`, "/s/d"))).toStrictEqual(
+      [...programs, ...readings].map((name) => ({ error: `error: ${TOOL}: the disturbers file '/s/d', line 1: ${why}: '${name}'; the command was not run` })),
+    );
+    // Their neighbours are names: a program's name with more to it.
+    expect(disturbersOf(TOOL, "dfx\nsysctl2\nawkward\nshell\n", "/s/d")).toStrictEqual({ names: ["dfx", "sysctl2", "awkward", "shell"] });
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").replace(/\n */gu, " ");
+    const quoted = (names: readonly string[]): string => names.map((name) => `\`${name}\``).join(", ");
+    expect(readme.includes(
+      `- the lock's own processes are told apart by their names alone: \`node\`, the launcher's programs (${quoted(programs)}) and the waiting runs' readings (${quoted(readings)}) are never disturbers, so work outside the lock under one of those names is never seen, Node's test runners, type checkers and bundlers included; to hold such work back from a measure, run it through the lock;`,
+    )).toBe(true);
   });
 
   it("reads idle: inside a name as a part of it: only a line that starts so is an idle mark", () => {

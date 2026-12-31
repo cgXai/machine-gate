@@ -10,8 +10,8 @@
  * - the log: each start (with the most runs queued ahead of it and the last count), end, and orphan, and each wait
  *   once per change of its kind (`WaitKind`) or of the machine's bound it is outside of (`outside`, whatever kind
  *   won), with that poll's readings and bounds, one JSON line each, with its host;
- * - a campaign's reservation, `--reserve <pid> --for <duration>` (`reservation.ts`), which holds every run but the
- *   campaign's own while its process lives, until its end;
+ * - a campaign's reservation, `--reserve <pid> --for <duration>` (`reservation.ts`), which holds every new light and
+ *   heavy run, the campaign's own included, while its process lives, until its end; measures still run;
  * - the measure guard (`disturbers.ts`): a measure waits while a disturber runs (a process the disturbers file names
  *   exactly, the `DISTURBERS_FILE` variable's, else the settings', plus the calm process when the `CALM_PROCESS`
  *   variable or the settings name one), and one that starts during its run invalidates it, as does one admitted idle
@@ -425,9 +425,10 @@ function usageOf(script: string, classVariable: string, hooks: Hooks, settingsFi
 }
 
 /**
- * How long a ticket waits before it goes first, in ms: 3 hours. Our choice, because a run of low priority must start
- * within a working day however many runs of higher priority keep arriving, and three hours leaves the priorities
- * their order for every shorter wait.
+ * How long a ticket waits before it goes first within its class, in ms: 3 hours. Our choice, because a run of low
+ * priority must start within a working day however many runs of higher priority keep arriving, and three hours leaves
+ * the priorities their order for every shorter wait. It orders a class's queue alone: a waiting measure, a live
+ * reservation (made again at its end or not) and the GPU slot's holder still hold an aged run back, without bound.
  */
 export const AGEING_MS = 3 * 3_600_000;
 

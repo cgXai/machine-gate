@@ -28,7 +28,7 @@ function refused(line: number, why: string): string {
 
 /** The range a process name's setting says, written out here so that the code's range is checked, never read back. */
 const NAME_RANGE =
-  "a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>)";
+  "a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>)";
 
 describe("the settings file's parser", () => {
   it("gives the defaults for an empty file, or one of blank lines and comments, a CRLF file's included", () => {
@@ -149,6 +149,9 @@ describe("the settings file's parser", () => {
       ["[[mode away]\n", refused(1, "not a [mode <name>] or [rules] line: '[[mode away]'")],
       ["[x [mode away]\n", refused(1, "not a [mode <name>] or [rules] line: '[x [mode away]'")],
       ["[mode Away]\n", refused(1, "mode name: 'Away' is not a name of lowercase letters, digits and hyphens, starting with a letter, 40 characters at most")],
+      // `base` is the word `--mode show` prints when no mode applies: a mode named so would read as the base settings.
+      ["[mode base]\n", refused(1, "mode name: 'base' is reserved for the base settings, the word --mode show prints when no mode applies")],
+      ["[mode based]\n[mode base-2]\n[mode abase]\n", undefined],
       ["[mode away]\n[mode quiet]\n\n[mode away]\n", refused(4, "mode away given twice, first on line 1")],
       ["[mode away]\nlight_slots = 1\nlight_slots = 2\n", refused(3, "light_slots given twice in mode away, first on line 2")],
       ["light_slots = 1\n[mode away]\nlight_slots = 2\n[mode quiet]\nlight_slots = 3\n", undefined],
@@ -515,6 +518,21 @@ describe("the settings' documented schema", () => {
 
   it("lists in the README every refusal of the disturbers file, written from the one reason table", () => {
     expect(between(README, "disturbers-refusals")).toBe(refusalsList());
+  });
+
+  it("states in the README the comment rule the parser keeps: a # after a value is part of it", () => {
+    const value = parsed("disturbers_file = d # x\n");
+    const text = readFileSync(README, "utf8").replace(/\n */gu, " ");
+    const said = "a `#` starts a comment only as the first character of a line other than a blank: after a value it is part of the value, so that `disturbers_file = d # x` names the file `d # x`";
+    expect([typeof value === "string" ? value : value.disturbersFile, text.includes(said)]).toStrictEqual(["/s/d # x", true]);
+    // The control: the opposite rule is not in the README, so that the search above can fail.
+    expect(text.includes(said.replace("it is part of the value", "it starts a comment"))).toBe(false);
+  });
+
+  it("gives in the README the one line --mode show prints, its first word the active mode or base, which no mode may be named", () => {
+    const text = readFileSync(README, "utf8").replace(/\n */gu, " ");
+    const said = "`--mode show` prints one line for a script to read, `<mode> (<how>)`: the active mode, or `base` when no mode applies (so no mode may be named `base`), then what chose it";
+    expect([text.includes(said), text.includes("prints the mode alone")]).toStrictEqual([true, false]);
   });
 
   it("writes the exit codes from the code's one table, a command's own 2 said to read as a refusal does", () => {

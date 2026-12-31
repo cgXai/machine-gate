@@ -7,6 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { pidMost } from "../src/lock/child.ts";
 
 /** The package's manifest. */
 const MANIFEST: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -57,6 +58,16 @@ describe("the package's metadata", () => {
       linux.filter((text) => text.includes("planned") && !text.includes("0.2.0")),
       linux.some((text) => text.includes("planned for 0.2.0")),
     ]).toStrictEqual([[], [], true]);
+  });
+
+  it("gives the largest pid of each system as the code bounds it: macOS's now, Linux's with its readers", () => {
+    const text = README.join(" ").replace(/ +/gu, " ");
+    expect(text.includes(`the largest pid a process can have (macOS's ${String(pidMost("darwin"))}, \`PID_MOST\`; Linux's, below \`pid_max\`, at most ${String(pidMost("linux"))})`)).toBe(true);
+  });
+
+  it("says that the ticket's declared field, like the rest of the store, is outside the package's versioning", () => {
+    const text = README.map((line) => line.trim()).join(" ");
+    expect(text.includes("Each ticket file holds a `declared` field, what its run needs (one core, no memory, no time), kept for another reader of the same queue and not read by the admission; like the rest of the store, it is outside the package's versioning.")).toBe(true);
   });
 
   it("names the launcher's Node refusals under Install, a missing Node, an older one and one whose version it cannot read in the shape its tests hold, and in the exit codes", () => {

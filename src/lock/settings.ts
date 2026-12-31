@@ -260,7 +260,7 @@ export const KEYS = {
   name: { field: "name", modal: false, kind: "name", fallback: "machine-gate", example: "acme-gate", basis: "the tool's name" },
   lock: { field: "lock", modal: false, kind: "lock", fallback: "~/.local/state/machine-gate/lock", example: "~/.local/state/acme-gate/lock", basis: "our choice: per user, under the state directory of the XDG Base Directory specification" },
   state_dir: { field: "stateDir", modal: false, kind: "path", fallback: "~/.local/state/machine-gate", example: "~/.cache/acme-gate", basis: "our choice: the state directory of the XDG Base Directory specification" },
-  poll: { field: "pollMs", modal: true, kind: "seconds", fallback: "5", example: "1", basis: "our choice: a turn is taken within seconds, at one reading of the machine per poll" },
+  poll: { field: "pollMs", modal: true, kind: "seconds", fallback: "5", example: "1", basis: "our choice: a turn is taken within seconds, at one reading of the machine, and of each other waiting run's start time, per poll" },
   shared_poll: { field: "sharedPollMs", modal: false, kind: "seconds", fallback: String(SHARED_POLL_MS / 1000), example: "0.5", basis: "our choice: a disturber that starts during a measure is seen within seconds" },
   read_timeout: { field: "readTimeoutMs", modal: false, kind: "timeout", fallback: String(READ_TIMEOUT_MS / 1000), example: "15", basis: "estimate, to check: ps answered in well under a second on the machines it was measured on; the other readings are not measured" },
   idle_share: { field: "idleTenths", modal: true, kind: "share", fallback: String(IDLE_SHARE), example: "5", basis: "estimate, to check: an app at rest uses a few percent of one core at most" },
@@ -403,6 +403,9 @@ const RULES_SECTION = "[rules]";
 /** What a line that begins a mode opens with, before its name. */
 const SECTION_OPENS = "[mode ";
 
+/** The word `--mode show` prints when no mode applies (`mode.ts`): no mode may be named so, or it would read as the base. */
+export const BASE = "base";
+
 /** A key as a line writes it, before its `=`. */
 const KEY = /^[a-z_]+$/u;
 
@@ -487,6 +490,9 @@ export function parseSettings(text: string, file: string, home: string | undefin
       const name = line.slice(SECTION_OPENS.length, -1);
       if (!KINDS.name.test(name)) {
         return { error: refusal(file, number, `mode name: '${escaped(name, 80)}' is not ${KINDS.name.range}`) };
+      }
+      if (name === BASE) {
+        return { error: refusal(file, number, `mode name: '${BASE}' is reserved for the base settings, the word --mode show prints when no mode applies`) };
       }
       const begunAt = begun.get(name);
       if (begunAt !== undefined) {

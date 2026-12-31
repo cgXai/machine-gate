@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { before, changelogProblems, rank, versionHeld } from "../gates/changelog.ts";
 import { section } from "../gates/sections.ts";
+import { pidMost } from "../src/lock/child.ts";
 
 /** The changelog's text. */
 const TEXT = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
@@ -198,6 +199,19 @@ describe("what the package versions", () => {
       { text: VERSIONING },
       "> Until 1.0, any release may break: see [Versioning](#versioning).",
     ]);
+  });
+});
+
+describe("the changelog's record of a release", () => {
+  /** The section of `TEXT` under the heading `heading`, its lines joined, up to the next section. */
+  const under = (heading: string): string => (TEXT.split(`\n${heading}\n`)[1] ?? "").split("\n## [")[0]?.replace(/\n */gu, " ") ?? "";
+
+  it("corrects under Unreleased the Linux pid bound the 0.1.0-alpha.1 section lists as shipped, which that section, released, keeps", () => {
+    // The class (an entry describing a platform its release refuses) is review; this holds the one case found.
+    const linux = String(pidMost("linux"));
+    expect([under("## [0.1.0-alpha.1] - 2026-12-26").includes(linux), under("## [Unreleased]").includes(
+      `- The changelog of 0.1.0-alpha.1 lists as shipped a pid bound on Linux, above ${linux}: that version runs on macOS only, where a ticket naming a pid above ${String(pidMost("darwin"))} is left out, and the Linux bound comes with the Linux readers planned for 0.2.0.`,
+    )]).toStrictEqual([true, true]);
   });
 });
 

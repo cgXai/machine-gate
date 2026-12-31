@@ -15,7 +15,7 @@ import { writeWhole } from "./files.ts";
 import { fileText, ownDirectoryProblem } from "./places.ts";
 import type { Answer } from "./query.ts";
 import { choose, localMinute, type Facts } from "./rules.ts";
-import { merged, type Settings } from "./settings.ts";
+import { BASE, merged, type Settings } from "./settings.ts";
 import { refusalLine, usageError } from "./words.ts";
 
 /** The active mode's file, in the store's directory. */
@@ -168,7 +168,7 @@ export function modeCommand(args: readonly string[], script: string, io: ModeIo,
   }
   if (verb === "show" && name === undefined) {
     const now = active(settings, readMode(stateDir), factsOf(io, readTimeoutMs));
-    io.out(`${now.mode ?? "base"} (${now.how})\n`);
+    io.out(`${now.mode ?? BASE} (${now.how})\n`);
     return 0;
   }
   if (verb === "clear" && name === undefined) {
