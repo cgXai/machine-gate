@@ -59,12 +59,12 @@ const OPENING = /\]\(/gu;
 
 /**
  * A URL a page turns into a link though no link syntax wraps it: `http://`, `https://` or `www.` after no letter or
- * digit, up to an ASCII whitespace character or a `<`. The GFM spec (0.29-gfm, section 6.9) ends its autolinks at a
- * "space" (U+0020, section 2.1) or a `<`, so a no-break space and the other Unicode blanks stay inside it; that a tab,
- * a line tabulation or a form feed ends it too is this gate's reading, not observed on GitHub. A carriage return is
- * read as a line feed first.
+ * digit, up to a space, a tab, a line break or a `<`, as GitHub's renderer ends its autolinks: cmark-gfm's
+ * `www_match` and `url_match` (extensions/autolink.c) stop at `cmark_isspace`, whose class (src/cmark_ctype.c) holds
+ * those four alone, or at a `<` (its master read on 2026-12-31). So a line tabulation, a form feed, a no-break space
+ * and the other Unicode blanks stay inside it. A carriage return is read as a line feed first.
  */
-const BARE_URL = /(?<![a-z0-9])(?:https?:\/\/|www\.)[^ \t\n\v\f<]+/giu;
+const BARE_URL = /(?<![a-z0-9])(?:https?:\/\/|www\.)[^ \t\n<]+/giu;
 
 /** What a page leaves out of a bare URL at its end: punctuation that ends a sentence or marks emphasis. */
 const TRAILING = /[?!.,:;*_~"']$/u;
