@@ -182,6 +182,35 @@ describe("the real entry", () => {
     }
   }, 2 * START_MS);
 
+  it("passes no INT sent to it alone on to its command, which runs to its end and gives its own code", async () => {
+    const at = home();
+    const settings = join(at, "settings");
+    writeFileSync(settings, `lock = ${join(at, "lock")}\nstate_dir = ${join(at, "state")}\nmemory_floor = 0\nload_ceiling = off\ndisk_floor = 0\npoll = 0.1\n`);
+    mkdirSync(join(at, "state"));
+    const log = join(at, "state", "log.jsonl");
+    const gate = spawn("/bin/sh", [LAUNCHER, "--light", "/bin/sh", "-c", "sleep 1; exit 7"], { env: { ...envAt(at), MACHINE_GATE_SETTINGS: settings }, stdio: "ignore" });
+    const ended = new Promise<number | null>((done) => gate.once("exit", (code) => {
+      done(code);
+    }));
+    let watcher: FSWatcher | undefined;
+    try {
+      await new Promise<void>((done) => {
+        watcher = watch(join(at, "state"), () => {
+          if (existsSync(log) && readFileSync(log, "utf8").includes('"event":"started"')) {
+            done();
+          }
+        });
+      });
+      gate.kill("SIGINT");
+      expect(await ended).toBe(7);
+      const events: unknown[] = readFileSync(log, "utf8").trim().split("\n").map((line): unknown => JSON.parse(line));
+      expect(events).toMatchObject([{ event: "started" }, { event: "ended", code: 7 }]);
+    } finally {
+      watcher?.close();
+      gate.kill("SIGKILL");
+    }
+  }, 2 * START_MS + 1000);
+
   it("leaves from the built package a reservation's keeper, which removes the entry once the reserved process ends", async () => {
     const at = home();
     expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);
