@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2024,9 +2024,88 @@ describe("run, the classes", () => {
     // One poll waited, for the light run alone, the measure going at the next; then the guard's one sleep while the command runs.
     expect(fake.sleeps.length).toBe(2);
   });
+
+  /** The waiting mark of the fake's measure (pid 100): `none`, or its mode and its size. */
+  const markOf = (fake: Machine): string => {
+    const found = lstatSync(join(`${fake.lock}.measure`, "100.waiting"), { throwIfNoEntry: false });
+    return found === undefined ? "none" : `${(found.mode & 0o777).toString(8)} ${String(found.size)}`;
+  };
+
+  it("keeps its waiting mark an empty file only its user may write while it waits, and has none once it holds its place", async () => {
+    const fake = machine();
+    fake.started.set(7, "s7");
+    mkdirSync(`${fake.lock}.light.1`);
+    writeFileSync(join(`${fake.lock}.light.1`, "pid"), "7");
+    const seen: string[] = [];
+    fake.steps.push(
+      () => {
+        seen.push(markOf(fake));
+        rmSync(`${fake.lock}.light.1`, { recursive: true });
+      },
+      // The guard's sleep while the command runs.
+      () => {
+        seen.push(markOf(fake));
+      },
+    );
+    expect(await runs(fake, ["--measure", "x"])).toBe(0);
+    expect(seen).toStrictEqual(["600 0", "none"]);
+  });
+
+  it("removes its waiting mark while the calm process holds it back, a mark made while it waited for a light run", async () => {
+    const fake = calmed();
+    fake.readings.calm = false;
+    fake.started.set(7, "s7");
+    mkdirSync(`${fake.lock}.light.1`);
+    writeFileSync(join(`${fake.lock}.light.1`, "pid"), "7");
+    const seen: string[] = [];
+    fake.steps.push(
+      () => {
+        seen.push(markOf(fake));
+        fake.readings.calm = true;
+        rmSync(`${fake.lock}.light.1`, { recursive: true });
+      },
+      () => {
+        seen.push(markOf(fake));
+        fake.readings.calm = false;
+      },
+      // The guard's sleep while the command runs.
+      () => undefined,
+    );
+    expect(await runs(fake, ["--measure", "x"])).toBe(0);
+    expect(seen).toStrictEqual(["600 0", "none"]);
+  });
 });
 
 describe("run, the queue", () => {
+  it("writes its ticket not ready while it is outside its own bounds, and ready once inside them though it still waits", async () => {
+    const fake = machine();
+    fake.readings.load = "16";
+    fake.started.set(7, "s7");
+    /** Whether the one ticket of the queue says it is not ready, as the run wrote it at its last poll. */
+    const ready = (): unknown => {
+      const names = readdirSync(join(fake.state, "queue"));
+      return names.map((name): unknown => Reflect.get(Object(JSON.parse(readFileSync(join(fake.state, "queue", name), "utf8"))), "ready"));
+    };
+    const seen: unknown[] = [];
+    fake.steps.push(
+      () => {
+        seen.push(ready());
+        // Inside its bounds, still waiting: the lock held by another run.
+        fake.readings.load = "1.0";
+        mkdirSync(fake.lock);
+        writeFileSync(join(fake.lock, "pid"), "7");
+      },
+      () => {
+        seen.push(ready());
+        rmSync(fake.lock, { recursive: true });
+      },
+      // The guard's sleep while the command runs.
+      () => undefined,
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect(seen).toStrictEqual([[false], [undefined]]);
+  });
+
   it("waits behind a light run ahead when only one slot is free", async () => {
     const fake = machine();
     fake.started.set(55, "start 55");

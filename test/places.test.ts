@@ -517,6 +517,27 @@ describe("the waiting room, the slots and the holders", () => {
     expect(["8", "9", "10", "7"].map((pid) => existsSync(waitingMark(room.room, pid)))).toStrictEqual([true, true, false, true]);
   });
 
+  it("remove a left waiting mark whatever the length of its pid, and never the run's own, even reported gone", () => {
+    const lock = lockPath();
+    // The run's own pid 7 reported gone: its mark is still its own, kept.
+    const room = at(lock, [], [], undefined, SELF, undefined, ME).places;
+    // Names the lock never writes, beside them, a mark's name inside each: neither counted nor removed.
+    place(room.room, { "4242.waiting": "", "7.waiting": "", "x12.waiting": "", "12.waitingx": "", "012.waiting": "" });
+    expect(room.measureWaits(7)).toBe(undefined);
+    expect(["4242", "7", "x12", "12", "012"].map((pid) => existsSync(waitingMark(room.room, pid)))).toStrictEqual([false, true, true, false, true]);
+    expect(existsSync(join(room.room, "12.waitingx"))).toBe(true);
+  });
+
+  it("judge a campaign's reservation by its line alone, never asking whether its pid is stopped, marked or not", () => {
+    const lock = lockPath();
+    const second = NOW / 1000;
+    const line = reservationLine(second - 60, second + 3600, "Mon Dec 7 01:17:29 2026");
+    // Its pid known both as it started and by the whole line, and stopped: what a reading of its state would see.
+    const room = at(lock, [7, 8], [{ pid: 8, started: "Mon Dec 7 01:17:29 2026" }, { pid: 8, started: line }], undefined, SELF, undefined, ME, [8]);
+    place(room.places.room, { "8": `${line}\n`, "8.waiting": "" });
+    expect([room.places.measureWaits(7), room.seen]).toStrictEqual(["reservation", []]);
+  });
+
   it("read a waiting measure's entry once a pass, marked or not", () => {
     const lock = lockPath();
     const measure: Child = { pid: 8, started: "s8" };
