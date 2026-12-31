@@ -75,13 +75,15 @@ describe("disturbersOf", () => {
 
   it("refuses the programs the launcher runs and the readings each waiting run makes, and says in the README that work under those names goes unseen", () => {
     // The launcher's programs, read from the launcher itself: its shebang's interpreter, and each word a command
-    // substitution or a pipe starts, but the shell's own builtins (review: the builtins the launcher calls so).
+    // substitution or a pipe starts, after the variables it sets for that command (`LC_ALL=C awk`), but the shell's
+    // own builtins (review: the builtins the launcher calls so).
     const launcher = readFileSync(new URL("../machine-gate", import.meta.url), "utf8");
-    const builtins = new Set(["cd", "command"]);
-    const started = Array.from(launcher.matchAll(/(?:\$\(|\| *)([a-z][a-z0-9_-]*)/gu), (match) => match[1] ?? "");
+    const builtins = new Set(["cd", "command", "printf"]);
+    const started = Array.from(launcher.matchAll(/(?:\$\(|\| *)(?:[A-Z_][A-Z0-9_]*=\S* +)*([a-z][a-z0-9_-]*)/gu), (match) => match[1] ?? "");
     const programs = [basename(/^#!(\S+)/u.exec(launcher)?.[1] ?? ""), ...new Set(started.filter((word) => !builtins.has(word)))];
-    // The control: the search finds the pipe's awk, so that a program it misses is not read as absent.
-    expect(started.includes("awk")).toBe(true);
+    // The control: the search finds the pipe's awk past its locale, and a builtin it leaves out, so that a program it
+    // misses is not read as absent.
+    expect([started.includes("awk"), started.includes("printf"), programs.includes("printf")]).toStrictEqual([true, true, false]);
     // The readings, as `env` starts each: the program after its locale.
     const readings = [MEMORY_QUERY, LOAD_QUERY, DISK_QUERY].map(([, args]) => basename(args[1]));
     const why = "a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper)";
