@@ -51,15 +51,21 @@ const SELF: Child = { pid: 1000, started: "s1000" };
  */
 function at(lock: string, live: readonly number[], children: readonly Child[] = [], pause: () => Promise<void> = () => Promise.resolve(), run: Child = SELF, now: () => number = () => NOW, uid = ME, stopped: readonly number[] = []) {
   const said: string[] = [];
+  const seen: number[] = [];
   return {
     said,
+    seen,
     places: places(lock, {
       uid,
       self: run,
       now,
       alive: (pid) => live.includes(pid),
       lives: (child) => children.some((known) => known.pid === child.pid && known.started === child.started),
-      stopped: (child) => stopped.includes(child.pid) && children.some((known) => known.pid === child.pid && known.started === child.started),
+      seen: (child) => {
+        seen.push(child.pid);
+        const known = children.some((one) => one.pid === child.pid && one.started === child.started);
+        return !known ? "gone" : stopped.includes(child.pid) ? "stopped" : "lives";
+      },
       pause,
       orphaned: (where, child) => {
         said.push(`${where} ${String(child.pid)}`);
@@ -348,7 +354,7 @@ describe("stale and reap", () => {
         seen.push(existsSync(`${lock}.reap`));
         return true;
       },
-      stopped: () => false,
+      seen: () => "lives",
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });
@@ -464,7 +470,7 @@ describe("stale and reap", () => {
         return asked > 1;
       },
       lives: () => false,
-      stopped: () => false,
+      seen: () => "lives",
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });
@@ -487,7 +493,7 @@ describe("stale and reap", () => {
 describe("the waiting room, the slots and the holders", () => {
   it("see no measure while the room does not exist, whatever lives", () => {
     const lock = lockPath();
-    const everyone = places(lock, { uid: ME, self: SELF, now: () => NOW, alive: () => true, lives: () => true, stopped: () => false, pause: () => Promise.resolve(), orphaned: () => undefined });
+    const everyone = places(lock, { uid: ME, self: SELF, now: () => NOW, alive: () => true, lives: () => true, seen: () => "lives", pause: () => Promise.resolve(), orphaned: () => undefined });
     expect(everyone.measureWaits(7)).toBe(undefined);
   });
 
@@ -499,6 +505,27 @@ describe("the waiting room, the slots and the holders", () => {
     expect([room.measureWaits(7), existsSync(join(room.room, "9")), existsSync(join(room.room, "7"))]).toStrictEqual([undefined, false, true]);
     place(room.room, { "8": "" });
     expect(room.measureWaits(7)).toBe("measure");
+  });
+
+  it("remove a waiting mark only once its entry is gone and its pid lives no more, never a live waiting measure's", () => {
+    const lock = lockPath();
+    const measure: Child = { pid: 8, started: "s8" };
+    const room = at(lock, [7, 8, 9], [measure], undefined, SELF, undefined, ME).places;
+    place(room.room, { "8": "s8\n", "8.waiting": "", "9.waiting": "", "10.waiting": "", "7.waiting": "" });
+    expect(room.measureWaits(7)).toBe("measure");
+    // 8 waits (its entry stands), 9 lives between its two writes, 7 is the run's own: kept; 10 left: removed.
+    expect(["8", "9", "10", "7"].map((pid) => existsSync(waitingMark(room.room, pid)))).toStrictEqual([true, true, false, true]);
+  });
+
+  it("read a waiting measure's entry once a pass, marked or not", () => {
+    const lock = lockPath();
+    const measure: Child = { pid: 8, started: "s8" };
+    const room = at(lock, [7, 8], [measure], undefined, SELF, undefined, ME);
+    place(room.places.room, { "8": "s8\n" });
+    expect(room.places.measureWaits(7)).toBe("measure");
+    writeFileSync(waitingMark(room.places.room, 8), "");
+    expect(room.places.measureWaits(7)).toBe("measure");
+    expect(room.seen).toStrictEqual([8, 8]);
   });
 
   it("pass over a waiting measure found stopped, its entry kept, and see it again once it runs; never pass over one that holds its place", () => {
@@ -595,7 +622,7 @@ describe("the waiting room, the slots and the holders", () => {
         return true;
       },
       lives: () => false,
-      stopped: () => false,
+      seen: () => "lives",
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });
@@ -617,7 +644,7 @@ describe("the waiting room, the slots and the holders", () => {
         return false;
       },
       lives: () => false,
-      stopped: () => false,
+      seen: () => "lives",
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });

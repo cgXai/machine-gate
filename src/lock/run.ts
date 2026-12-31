@@ -1014,9 +1014,12 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     now: io.now,
     alive: io.alive,
     lives: (child) => livesBy(io.identify(child.pid, readTimeoutMs), child),
-    stopped: (child) => {
+    seen: (child) => {
       const found = io.identify(child.pid, readTimeoutMs);
-      return found.kind === "found" && found.child.started === child.started && found.stopped === true;
+      if (!livesBy(found, child)) {
+        return "gone";
+      }
+      return found.kind === "found" && found.stopped === true ? "stopped" : "lives";
     },
     pause: () => io.pause(io.racePauseMs),
     orphaned: (place, child) => {

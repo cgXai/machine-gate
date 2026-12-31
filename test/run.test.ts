@@ -1780,6 +1780,41 @@ describe("run, the classes", () => {
     }
   });
 
+  it("removes a measure's entry and its mark once its process is gone or another started at its pid, and waits for none", async () => {
+    const fake = machine();
+    fake.started.set(9, "a later start");
+    mkdirSync(`${fake.lock}.measure`, { recursive: true });
+    for (const pid of ["8", "9"]) {
+      writeFileSync(join(`${fake.lock}.measure`, pid), `s${pid}\n`);
+      writeFileSync(join(`${fake.lock}.measure`, `${pid}.waiting`), "");
+    }
+    expect(await runs(fake, ["--light", "x"])).toBe(0);
+    expect([waits(fake), ["8", "8.waiting", "9", "9.waiting"].filter((name) => existsSync(join(`${fake.lock}.measure`, name)))]).toStrictEqual([[], []]);
+  });
+
+  it("reads a waiting measure's process once a look, as many times marked as not", async () => {
+    const counts: number[] = [];
+    for (const markedNow of [false, true]) {
+      const fake = machine();
+      fake.started.set(8, "s8");
+      let reads = 0;
+      fake.onIdentify.set(8, () => {
+        reads += 1;
+      });
+      mkdirSync(`${fake.lock}.measure`, { recursive: true });
+      writeFileSync(join(`${fake.lock}.measure`, "8"), "s8\n");
+      if (markedNow) {
+        writeFileSync(join(`${fake.lock}.measure`, "8.waiting"), "");
+      }
+      fake.steps.push(() => {
+        rmSync(join(`${fake.lock}.measure`, "8"));
+      });
+      expect(await runs(fake, ["--light", "x"])).toBe(0);
+      counts.push(reads);
+    }
+    expect([counts[0] !== undefined && counts[0] > 0, counts[1]]).toStrictEqual([true, counts[0]]);
+  });
+
   it("passes over a waiting measure whose process is stopped, its mark standing, and waits for it once it runs", async () => {
     for (const stopped of [true, false]) {
       const fake = machine();
