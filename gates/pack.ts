@@ -102,15 +102,19 @@ function withoutCode(text: string): string {
   const lines = text.split("\n");
   let open: string | undefined;
   const kept = lines.map((line) => {
-    const [, run = "", info = ""] = FENCE.exec(line) ?? [];
+    const fence = FENCE.exec(line);
+    const run = fence?.[1] ?? "";
+    // Stryker disable next-line StringLiteral: with no fence the run is empty, which neither opens nor closes one, so the words are never read and their default is never taken; equivalent.
+    const info = fence?.[2] ?? "";
     if (open === undefined) {
-      if (run !== "" && !(run.startsWith("`") && info.includes("`"))) {
+      if (run !== "" && !(run.includes("`") && info.includes("`"))) {
         open = run;
         return blank(line);
       }
       return line;
     }
-    if (run.startsWith(open.charAt(0)) && run.length >= open.length && info.trim() === "") {
+    // A run is one character repeated: one that holds the opening run is of its character and at least as long.
+    if (run.includes(open) && info.trim() === "") {
       open = undefined;
     }
     return blank(line);
@@ -125,16 +129,20 @@ function withoutCode(text: string): string {
  */
 function targetAt(text: string, from: number): { readonly start: number; readonly end: number; readonly angle: boolean } {
   const after = text.slice(from);
-  const start = from + after.length - after.replace(/^[ \t]*(?:\n[ \t]*)?/u, "").length;
+  // The blanks' pattern matches nothing at the start too, so its first match is the one at the start.
+  const start = from + after.length - after.replace(/[ \t]*(?:\n[ \t]*)?/u, "").length;
   let end = start;
   let depth = 0;
-  while (end < text.length && !/\s/u.test(text.charAt(end)) && !(text.charAt(end) === ")" && depth === 0)) {
-    if (text.charAt(end) === "(") {
+  for (const char of text.slice(start)) {
+    if (/\s/u.test(char) || (char === ")" && depth === 0)) {
+      break;
+    }
+    if (char === "(") {
       depth += 1;
-    } else if (text.charAt(end) === ")") {
+    } else if (char === ")") {
       depth -= 1;
     }
-    end += 1;
+    end += char.length;
   }
   return { start, end, angle: text.charAt(start) === "<" };
 }
@@ -228,7 +236,10 @@ export function linkProblems(file: string, text: string, shipped: readonly strin
   const read = withoutCode(text.replaceAll("\r\n", "\n").replaceAll("\r", "\n"));
   const problems: (readonly [number, string])[] = [];
   const lineAt = (index: number): string => `${file}:${String(read.slice(0, index).split("\n").length)}`;
-  const lineOf = (index: number): string => read.slice(read.lastIndexOf("\n", index - 1) + 1).split("\n", 1).join("");
+  const lineOf = (index: number): string => {
+    const end = read.indexOf("\n", index);
+    return read.slice(read.lastIndexOf("\n", index) + 1, end === -1 ? read.length : end);
+  };
   const unread = (index: number, form: string, shown: string): void => {
     problems.push([index, `${lineAt(index)}: ${form}, which this check does not read: ${escaped(shown, 200)}`]);
   };
@@ -262,7 +273,7 @@ export function linkProblems(file: string, text: string, shipped: readonly strin
     } else if (UNREAD_TARGET.test(target)) {
       unread(start, "a target holding %, ?, & or a backslash", target);
     } else if (!target.startsWith("#")) {
-      const path = target.replace(/#.*$/u, "");
+      const path = target.replace(/#.*/u, "");
       if (path.startsWith("/") || !shipped.includes(posix.normalize(posix.join(posix.dirname(file), path)))) {
         problems.push([start, `${lineAt(start)}: links ${escaped(target, 200)}, which the package does not ship`]);
       }
