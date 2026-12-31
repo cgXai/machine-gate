@@ -9,6 +9,8 @@
  * that tells of the same things in other words is left to review.
  */
 
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import ts from "typescript";
 import { commentsOf } from "./disables.ts";
 
@@ -74,4 +76,28 @@ export function wordProblems(texts: ReadonlyMap<string, string>): readonly strin
         }),
     ),
   );
+}
+
+/**
+ * The files under `root`, by their paths relative to it, sorted: a walk that never enters a folder whose path `skipped`
+ * matches (an install, a build, a report), so that its cost is the tree's own files, whatever is installed; a link is
+ * read as what it points at, a file kept, a folder never entered.
+ */
+export function treeFiles(root: string, skipped: RegExp): readonly string[] {
+  const found: string[] = [];
+  const walk = (folder: string): void => {
+    for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
+      const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+      if (skipped.test(path)) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        walk(path);
+      } else if (entry.isFile() || (entry.isSymbolicLink() && statSync(join(root, path), { throwIfNoEntry: false })?.isFile() === true)) {
+        found.push(path);
+      }
+    }
+  };
+  walk("");
+  return found.sort();
 }

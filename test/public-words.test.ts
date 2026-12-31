@@ -5,11 +5,12 @@
  * passes the gate it tests.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { piecesOf, wordProblems } from "../gates/public-words.ts";
+import { piecesOf, treeFiles, wordProblems } from "../gates/public-words.ts";
 
 /** The repository's root. */
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,14 +89,31 @@ describe("the refused words", () => {
   });
 });
 
+describe("the tree's walk", () => {
+  it("never enters a skipped folder, keeps a file a link points at, and enters no folder a link points at", () => {
+    const root = mkdtempSync(join(tmpdir(), "walk-"));
+    try {
+      mkdirSync(join(root, "skip/deep"), { recursive: true });
+      mkdirSync(join(root, "keep/inner"), { recursive: true });
+      writeFileSync(join(root, "skip/deep/a.ts"), "");
+      writeFileSync(join(root, "keep/inner/b.ts"), "");
+      writeFileSync(join(root, "c.md"), "");
+      symlinkSync(join(root, "c.md"), join(root, "link.md"));
+      symlinkSync(join(root, "keep"), join(root, "folder-link"));
+      symlinkSync(join(root, "gone"), join(root, "dangling"));
+      // An unreadable skipped folder: a walk that entered it would throw.
+      chmodSync(join(root, "skip"), 0o000);
+      expect(treeFiles(root, /^skip(?:\/|$)/u)).toStrictEqual(["c.md", "keep/inner/b.ts", "link.md"]);
+    } finally {
+      chmodSync(join(root, "skip"), 0o700);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the repository's files", () => {
   it("hold none of the refused words: the tree", () => {
-    const texts = new Map(
-      readdirSync(ROOT, { recursive: true, encoding: "utf8" })
-        .filter((path) => !UNTRACKED.test(path) && statSync(join(ROOT, path)).isFile())
-        .sort()
-        .map((path) => [path, readFileSync(join(ROOT, path), "utf8")]),
-    );
+    const texts = new Map(treeFiles(ROOT, UNTRACKED).map((path) => [path, readFileSync(join(ROOT, path), "utf8")]));
     // The controls: the walk reads the package's sources, its tests, its gates and its Markdown.
     expect(["src/lock/run.ts", "test/public-words.test.ts", "gates/public-words.ts", "README.md", "CHANGELOG.md", ".github/workflows/ci.yml"].filter((path) => !texts.has(path))).toStrictEqual([]);
     expect(wordProblems(texts)).toStrictEqual([]);
