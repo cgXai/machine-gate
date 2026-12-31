@@ -250,9 +250,14 @@ export function waitingMark(room: string, pid: number | string): string {
   return join(room, `${String(pid)}.waiting`);
 }
 
+/** Whether a regular file stands at `path`. */
+function regularAt(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
 /** Whether the waiting mark of `name` in `room` stands, as a regular file. */
 function marked(room: string, name: string): boolean {
-  return lstatSync(waitingMark(room, name), { throwIfNoEntry: false })?.isFile() === true;
+  return regularAt(waitingMark(room, name));
 }
 
 /**
@@ -470,8 +475,9 @@ export function places(lock: string, io: PlacesIo): Places {
         // A waiting mark whose entry is gone and whose pid lives no more is removed: its measure left between its two
         // removals. A mark removed wrongly only counts its measure as waiting, the side that keeps runs out.
         const lone = /^([1-9][0-9]*)\.waiting$/u.exec(entry)?.[1];
-        if (lone !== undefined && lone !== String(own) && !roomEntry(room, lone) && marked(room, lone) && !io.alive(Number(lone))) {
-          removeEntry(waitingMark(room, lone));
+        // The name listed is the one judged and removed, so that only a mark's exact name is ever removed.
+        if (lone !== undefined && lone !== String(own) && !roomEntry(room, lone) && regularAt(join(room, entry)) && !io.alive(Number(lone))) {
+          removeEntry(join(room, entry));
           continue;
         }
         // A name the lock never writes there is no measure's: neither counted nor removed.
