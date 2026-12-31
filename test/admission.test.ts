@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byCodeUnits, chargeOf, countAhead, ordered } from "../src/lock/admission.ts";
+import { byCodeUnits, canGo, chargeOf, countAhead, ordered } from "../src/lock/admission.ts";
 import type { Policy, RunClass, Ticket } from "../src/lock/admission.ts";
 
 /** One minute, in ms. */
@@ -270,6 +270,9 @@ describe("a run's own charge", () => {
 });
 
 describe("the runs counted ahead", () => {
+  /** No waiter stopped. */
+  const NONE: ReadonlySet<string> = new Set();
+
   const own = { ...ticket("own", { runClass: "heavy", waited: MINUTE }), priority: 10 };
 
   it("counts the tickets of its class the order puts first, by the charge each carries, a held GPU's tickets left out", () => {
@@ -280,7 +283,23 @@ describe("the runs counted ahead", () => {
       { ...ticket("light", { waited: 9 * MINUTE }), priority: 90 },
       { ...ticket("gpu", { runClass: "heavy" }), priority: 50, gpu: true as const },
     ];
-    expect([countAhead(others, own, POLICY, NOW, false), countAhead(others, own, POLICY, NOW, true), countAhead([], own, POLICY, NOW, false)]).toStrictEqual([3, 2, 0]);
+    expect([countAhead(others, own, POLICY, NOW, false, NONE), countAhead(others, own, POLICY, NOW, true, NONE), countAhead([], own, POLICY, NOW, false, NONE)]).toStrictEqual([3, 2, 0]);
+  });
+
+  it("passes over a ticket whose waiter is stopped or that is not ready, and counts it again once it can go", () => {
+    const first = { ...ticket("first", { runClass: "heavy", waited: 9 * MINUTE }), priority: 10 };
+    const unready = { ...first, id: "unready", ready: false as const };
+    expect([
+      countAhead([first], own, POLICY, NOW, false, NONE),
+      countAhead([first], own, POLICY, NOW, false, new Set(["first"])),
+      countAhead([first], own, POLICY, NOW, false, new Set(["other"])),
+      countAhead([unready], own, POLICY, NOW, false, NONE),
+      canGo(first, NONE, false),
+      canGo(unready, NONE, false),
+      canGo(first, new Set(["first"]), false),
+      canGo({ ...first, gpu: true }, NONE, true),
+      canGo({ ...first, gpu: true }, NONE, false),
+    ]).toStrictEqual([1, 0, 1, 0, true, false, false, false, true]);
   });
 
   it("over seeded random queues charged by each run's own settings, never has two runs each count the other ahead, where ranking by the counter's settings did", () => {
@@ -307,10 +326,10 @@ describe("the runs counted ahead", () => {
       });
       runs.forEach((one, index) => {
         for (const two of runs.slice(index + 1)) {
-          const both = countAhead([two.written], one.written, POLICY, NOW, false) + countAhead([one.written], two.written, POLICY, NOW, false);
+          const both = countAhead([two.written], one.written, POLICY, NOW, false, NONE) + countAhead([one.written], two.written, POLICY, NOW, false, NONE);
           expect([round, one.given.id, two.given.id, both]).toStrictEqual([round, one.given.id, two.given.id, 1]);
           // The cheat, the old rule: each counter charges both tickets by its own settings.
-          const old = countAhead(charged([two.given], one.rules), charged([one.given], one.rules)[0] ?? one.given, POLICY, NOW, false) + countAhead(charged([one.given], two.rules), charged([two.given], two.rules)[0] ?? two.given, POLICY, NOW, false);
+          const old = countAhead(charged([two.given], one.rules), charged([one.given], one.rules)[0] ?? one.given, POLICY, NOW, false, NONE) + countAhead(charged([one.given], two.rules), charged([two.given], two.rules)[0] ?? two.given, POLICY, NOW, false, NONE);
           cycles += old === 2 ? 1 : 0;
           differed += one.rules.priorities.get(two.given.session) === two.rules.priorities.get(two.given.session) ? 0 : 1;
         }

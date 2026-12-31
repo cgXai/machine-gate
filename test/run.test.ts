@@ -1567,6 +1567,25 @@ describe("run, the classes", () => {
     }
   });
 
+  it("passes over a waiting measure whose process is stopped, its mark standing, and waits for it once it runs", async () => {
+    for (const stopped of [true, false]) {
+      const fake = machine();
+      fake.started.set(8, "s8");
+      if (stopped) {
+        fake.stopped.add(8);
+      }
+      mkdirSync(`${fake.lock}.measure`, { recursive: true });
+      writeFileSync(join(`${fake.lock}.measure`, "8"), "s8\n");
+      writeFileSync(join(`${fake.lock}.measure`, "8.waiting"), "");
+      fake.steps.push(() => {
+        rmSync(join(`${fake.lock}.measure`, "8"));
+      });
+      expect(await runs(fake, ["--light", "x"])).toBe(0);
+      // Passed over, its entry and mark are kept for when it runs again.
+      expect([stopped, waits(fake), existsSync(join(`${fake.lock}.measure`, "8.waiting"))]).toStrictEqual([stopped, stopped ? [] : [["measure", "a measure waits"]], true]);
+    }
+  });
+
   it("gives a light slot back when a measure entered the room as it took it", async () => {
     const fake = machine();
     fake.started.set(8, "s8");

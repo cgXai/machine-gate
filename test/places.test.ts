@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Child } from "../src/lock/child.ts";
-import { absent, childOf, entries, fileText, holderOf, made, lockParentProblem, MOST_BYTES, ownDirectoryProblem, PAUSE_ROOM_MS, PLACE_NAMES, places, readOptional, remove, removePlace, STALE_MS } from "../src/lock/places.ts";
+import { absent, childOf, entries, fileText, holderOf, made, lockParentProblem, MOST_BYTES, ownDirectoryProblem, PAUSE_ROOM_MS, PLACE_NAMES, places, readOptional, remove, removePlace, STALE_MS, waitingMark } from "../src/lock/places.ts";
 import { READ_TIMEOUT_MOST_S } from "../src/lock/settings.ts";
 import { reservationLine } from "../src/lock/reservation.ts";
 import { systemError } from "./system-error.ts";
@@ -49,7 +49,7 @@ const SELF: Child = { pid: 1000, started: "s1000" };
  * Places on `lock` whose live pids are `live` and live processes `children`, of the run `run`, at the clock `now`;
  * what they said is in `said`.
  */
-function at(lock: string, live: readonly number[], children: readonly Child[] = [], pause: () => Promise<void> = () => Promise.resolve(), run: Child = SELF, now: () => number = () => NOW, uid = ME) {
+function at(lock: string, live: readonly number[], children: readonly Child[] = [], pause: () => Promise<void> = () => Promise.resolve(), run: Child = SELF, now: () => number = () => NOW, uid = ME, stopped: readonly number[] = []) {
   const said: string[] = [];
   return {
     said,
@@ -59,6 +59,7 @@ function at(lock: string, live: readonly number[], children: readonly Child[] = 
       now,
       alive: (pid) => live.includes(pid),
       lives: (child) => children.some((known) => known.pid === child.pid && known.started === child.started),
+      stopped: (child) => stopped.includes(child.pid) && children.some((known) => known.pid === child.pid && known.started === child.started),
       pause,
       orphaned: (where, child) => {
         said.push(`${where} ${String(child.pid)}`);
@@ -347,6 +348,7 @@ describe("stale and reap", () => {
         seen.push(existsSync(`${lock}.reap`));
         return true;
       },
+      stopped: () => false,
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });
@@ -462,6 +464,7 @@ describe("stale and reap", () => {
         return asked > 1;
       },
       lives: () => false,
+      stopped: () => false,
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });
@@ -484,7 +487,7 @@ describe("stale and reap", () => {
 describe("the waiting room, the slots and the holders", () => {
   it("see no measure while the room does not exist, whatever lives", () => {
     const lock = lockPath();
-    const everyone = places(lock, { uid: ME, self: SELF, now: () => NOW, alive: () => true, lives: () => true, pause: () => Promise.resolve(), orphaned: () => undefined });
+    const everyone = places(lock, { uid: ME, self: SELF, now: () => NOW, alive: () => true, lives: () => true, stopped: () => false, pause: () => Promise.resolve(), orphaned: () => undefined });
     expect(everyone.measureWaits(7)).toBe(undefined);
   });
 
@@ -496,6 +499,28 @@ describe("the waiting room, the slots and the holders", () => {
     expect([room.measureWaits(7), existsSync(join(room.room, "9")), existsSync(join(room.room, "7"))]).toStrictEqual([undefined, false, true]);
     place(room.room, { "8": "" });
     expect(room.measureWaits(7)).toBe("measure");
+  });
+
+  it("pass over a waiting measure found stopped, its entry kept, and see it again once it runs; never pass over one that holds its place", () => {
+    const lock = lockPath();
+    const measure = { pid: 8, started: "s8" };
+    const stoppedRoom = at(lock, [7, 8], [measure], undefined, SELF, undefined, ME, [8]).places;
+    const runningRoom = at(lock, [7, 8], [measure]).places;
+    place(stoppedRoom.room, { "8": "s8\n" });
+    // Holding its place: no mark, so seen whatever its state.
+    expect([stoppedRoom.measureWaits(7), runningRoom.measureWaits(7)]).toStrictEqual(["measure", "measure"]);
+    // Waiting: its mark beside its entry. Stopped, it is passed over and its entry and mark are kept; running, seen.
+    writeFileSync(waitingMark(stoppedRoom.room, 8), "");
+    expect([stoppedRoom.measureWaits(7), existsSync(join(stoppedRoom.room, "8")), existsSync(waitingMark(stoppedRoom.room, 8)), runningRoom.measureWaits(7)]).toStrictEqual([undefined, true, true, "measure"]);
+    // A mark that is no regular file is no mark: the measure is seen.
+    rmSync(waitingMark(stoppedRoom.room, 8));
+    mkdirSync(waitingMark(stoppedRoom.room, 8));
+    expect(stoppedRoom.measureWaits(7)).toBe("measure");
+    rmSync(waitingMark(stoppedRoom.room, 8), { recursive: true });
+    // Gone: its entry and its mark are removed together.
+    writeFileSync(waitingMark(stoppedRoom.room, 8), "");
+    writeFileSync(join(stoppedRoom.room, "8"), "earlier\n");
+    expect([runningRoom.measureWaits(7), existsSync(join(stoppedRoom.room, "8")), existsSync(waitingMark(stoppedRoom.room, 8))]).toStrictEqual([undefined, false, false]);
   });
 
   it("judge a measure's entry by the start time it holds, an empty one by its pid, as a shell's mkdir leaves it", () => {
@@ -570,6 +595,7 @@ describe("the waiting room, the slots and the holders", () => {
         return true;
       },
       lives: () => false,
+      stopped: () => false,
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });
@@ -591,6 +617,7 @@ describe("the waiting room, the slots and the holders", () => {
         return false;
       },
       lives: () => false,
+      stopped: () => false,
       pause: () => Promise.resolve(),
       orphaned: () => undefined,
     });

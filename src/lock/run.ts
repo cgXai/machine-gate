@@ -51,7 +51,7 @@ import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { chargeOf, countAhead, type Policy, type RunClass, type Ticket } from "./admission.ts";
 import { livesBy, type Child, type Reading } from "./child.ts";
-import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
+import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, waitingMark, type Places } from "./places.ts";
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
 import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
 import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
@@ -998,6 +998,10 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     now: io.now,
     alive: io.alive,
     lives: (child) => livesBy(io.identify(child.pid, readTimeoutMs), child),
+    stopped: (child) => {
+      const found = io.identify(child.pid, readTimeoutMs);
+      return found.kind === "found" && found.child.started === child.started && found.stopped === true;
+    },
     pause: () => io.pause(io.racePauseMs),
     orphaned: (place, child) => {
       log({ event: "orphaned child of a crashed supervisor", place, child: child.pid });
@@ -1067,6 +1071,8 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   /** Whether the hold list held this run out of the queue at the last poll, so that each turn is logged once. */
   let wasHeldOut = false;
   const roomEntry = join(at.room, String(io.pid));
+  /** The mark beside it while this measure waits, so that it is passed over while it is stopped (`waitingMark`). */
+  const roomMark = waitingMark(at.room, io.pid);
   /**
    * The disturbers a measure was admitted beside, at its last check, by pid and name: the start the guard compares
    * with.
@@ -1172,7 +1178,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
    * the store is busy. Its own ticket is written again at every poll (the same file, so a no-op after the
    * first), so that no flag can forget it.
    */
-  const rank = (): number | undefined => {
+  const rank = (ready: boolean): number | undefined => {
     // Judged before the store's mutex is taken: judging a place may log an orphan, which changes the store, and a
     // change inside a change would be dropped.
     const gpuHeld = existsSync(at.gpu) && !at.stale(at.gpu);
@@ -1181,9 +1187,18 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     // ticket written again meanwhile is kept. A waiter that cannot be read is kept: a ticket is released only on a
     // reading that shows it gone.
     const gone = new Map<string, Ticket["waiter"]>();
+    // A waiter found stopped (by a signal or job control) is passed over until it runs again, its ticket kept: a reading
+    // that cannot tell, unread or of a state it does not know, counts it, so that order is all a stop can change.
+    const stopped = new Set<string>();
     for (const queued of store.queued()) {
-      if (queued.id !== ticket.id && !livesBy(io.identify(queued.waiter.pid, readTimeoutMs), queued.waiter)) {
+      if (queued.id === ticket.id) {
+        continue;
+      }
+      const waiter = io.identify(queued.waiter.pid, readTimeoutMs);
+      if (!livesBy(waiter, queued.waiter)) {
         gone.set(queued.id, queued.waiter);
+      } else if (waiter.kind === "found" && waiter.stopped === true) {
+        stopped.add(queued.id);
       }
     }
     return store.change((snapshot, edit) => {
@@ -1191,7 +1206,8 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       // Charged by this run's own priorities as they read at this poll, and written so: every other run reads this
       // charge from the ticket, never from its own file, so that all of them order the queue alike (`admission.ts`). A
       // prefix added after the ticket was written raises it at the next poll.
-      const written: Ticket = { ...ticket, priority: chargeOf(loaded.charge(ticket.session)?.priority, runClass, LOWEST, settings.urgentFloor) };
+      // Not ready while outside its own bounds, so that it holds no run back that is inside its own.
+      const written: Ticket = { ...ticket, priority: chargeOf(loaded.charge(ticket.session)?.priority, runClass, LOWEST, settings.urgentFloor), ...(ready ? {} : { ready: false as const }) };
       edit.enqueue(written);
       enqueued = true;
       if (loaded.said !== saidPriorities) {
@@ -1226,7 +1242,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       // A GPU ticket cannot go while another run holds the GPU slot: it holds no run back meanwhile,
       // where a GPU run that finds the place held waits holding nothing. Its limit: GPU tickets are ranked within their
       // class only, so a heavy GPU ticket may wait while light GPU runs take the GPU in turn.
-      return countAhead(live, written, policy, io.now(), gpuHeld);
+      return countAhead(live, written, policy, io.now(), gpuHeld, stopped);
     });
   };
 
@@ -1309,6 +1325,8 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     let started: { readonly ended: Promise<number> } | undefined;
     const startedAt = io.now();
     try {
+      // A measure that holds its place keeps the lights out whatever its state: its waiting mark goes first.
+      remove(roomMark);
       // Inside the try: a place whose files cannot all be written is given back at once, never held until it is stale.
       for (const one of holding) {
         // Its start time first, then its pid: a place read between the two names no holder yet, judged by its age.
@@ -1449,6 +1467,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         const blocking = disturbing();
         if (blocking !== undefined) {
           remove(roomEntry);
+          remove(roomMark);
           wait = blocking;
         } else {
           mkdirSync(at.room, { recursive: true, mode: 0o700 });
@@ -1461,6 +1480,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
             return 2;
           }
           writeFileSync(roomEntry, `${me.started}\n`, { mode: 0o600 });
+          writeFileSync(roomMark, "", { mode: 0o600 });
           const lights = await at.lightsRun();
           if (typeof lights === "object") {
             return notAPlace(lights.place, lights.refused);
@@ -1497,10 +1517,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         log(heldOut === undefined ? { event: "rejoined", id: ticket.id } : { event: "held", id: ticket.id, why: heldOut });
       }
       wasHeldOut = heldOut !== undefined;
+      // The first bound this run is outside of, its own: judged before its turn, which it then gives no run while it is.
+      const bounds = { least: least.value, most: most.value, room: room.value };
+      const machine = outside({ free: readValue(free), load: readValue(loaded), kib: readValue(kib) }, bounds);
       let position: number | undefined;
       try {
         if (heldOut === undefined) {
-          position = rank();
+          position = rank(machine === undefined);
         } else {
           leave();
         }
@@ -1532,8 +1555,6 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           wait = { kind: "queue", why: `${String(position)} queued ahead` };
         }
       }
-      const bounds = { least: least.value, most: most.value, room: room.value };
-      const machine = outside({ free: readValue(free), load: readValue(loaded), kib: readValue(kib) }, bounds);
       if (wait === undefined && machine === undefined) {
         if (runClass === "light") {
           for (const slot of allowed) {
@@ -1605,6 +1626,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     }
   } finally {
     remove(roomEntry);
+    remove(roomMark);
     try {
       await dequeue();
     } catch {

@@ -43,6 +43,8 @@ export interface PlacesIo {
   readonly alive: (pid: number) => boolean;
   /** Whether a child still lives: its pid, started when it was. */
   readonly lives: (child: Child) => boolean;
+  /** Whether a child is stopped: its pid, started when it was, in the stopped state; false whenever that cannot be read. */
+  readonly stopped: (child: Child) => boolean;
   /** Waits before a removal under the reaper: the run's `racePauseMs`, none for a real run. */
   readonly pause: () => Promise<void>;
   /** Tells the log that a place is kept for an orphaned child of a crashed supervisor. */
@@ -234,6 +236,20 @@ function roomEntry(room: string, name: string): boolean {
   }
   // Gone between the listing and this look (a measure ended, another run removed a dead entry): no entry.
   return lstatSync(join(room, name), { throwIfNoEntry: false })?.isFile() === true;
+}
+
+/**
+ * The mark a waiting measure writes beside its entry in the waiting room `room` while it waits, removed once it holds
+ * its place: a measure found stopped while it waits is passed over, never one that holds its place. A name older
+ * versions skip, since an entry's name is a pid alone (`roomEntry`).
+ */
+export function waitingMark(room: string, pid: number | string): string {
+  return join(room, `${String(pid)}.waiting`);
+}
+
+/** Whether the waiting mark of `name` in `room` stands, as a regular file. */
+function marked(room: string, name: string): boolean {
+  return lstatSync(waitingMark(room, name), { throwIfNoEntry: false })?.isFile() === true;
 }
 
 /**
@@ -464,11 +480,18 @@ export function places(lock: string, io: PlacesIo): Places {
               ? io.alive(pid)
               : io.lives({ pid, started })
             : io.now() < reserved.until * 1000 && io.lives({ pid, started: reserved.started }));
+        // A measure stopped while it waits (its mark stands) is passed over, neither counted nor removed, so that it
+        // holds no run back until it runs again; one that holds its place has no mark, and is seen whatever its state.
+        const passedOver = holds && reserved === undefined && started !== undefined && started !== "" && marked(room, entry) && io.stopped({ pid, started });
+        if (passedOver) {
+          continue;
+        }
         if (holds) {
           // A reservation is said before a measure: it is the longer hold, and the one a run cannot see otherwise.
           found = reserved === undefined ? (found ?? "measure") : "reservation";
         } else {
           removeEntry(join(room, entry));
+          removeEntry(waitingMark(room, entry));
         }
       }
       return found;

@@ -111,7 +111,13 @@ whatever the settings hold. Any other word opening with a dash before the comman
 - **The queue.** Waiting light and heavy runs take their turn in arrival order within their class, unless
   priorities rank them (`priorities_file`, below): each run is charged by its own settings and writes its charge on its
   ticket, and every run orders the queue from the tickets alone. A light or heavy run waiting more than 3 hours goes first. Measures are not ranked: two waiting measures race at their next poll, so
-  the later one may start first. A run whose waiting process has died is removed from the queue by the next run that reads it.
+  the later one may start first. A run whose waiting process has died is removed from the queue by the next run that reads it. A
+  waiting run whose process is stopped (Ctrl-Z, or a `SIGSTOP`) is passed over while `ps` reads it as stopped, its
+  place in the queue kept for when it runs again; so is a waiting measure, never one that holds its place, which
+  keeps the light runs out whatever its state. Its state is read, not judged by how long it has gone without
+  polling, since a live run's time between two polls grows with the queue: a reading that fails, or a state `ps`
+  does not name, counts the run as waiting, so that a stop can only change the order, never let two runs hold one
+  place. A run outside its own bounds (its own load ceiling, its own window) is passed over too while it is.
 - **A waiting measure holds back new runs.** While a measure waits, no new light or heavy run starts, so the machine
   drains for it.
 - **`--gpu`.** Beside a class, it makes the run one GPU run at a time machine-wide.

@@ -202,6 +202,8 @@ export interface Machine {
   readonly steps: (() => void)[];
   /** The pids whose start time ps cannot read: it could not run for them. */
   readonly unread: Set<number>;
+  /** The live pids ps reads as stopped. */
+  readonly stopped: Set<number>;
   /** Runs at each identify of `pid`. */
   readonly onIdentify: Map<number, () => void>;
   /** The pauses the run made, in ms. */
@@ -262,6 +264,7 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
     tools: [],
     steps: [],
     unread: new Set(),
+    stopped: new Set(),
     onIdentify: new Map(),
     pauses: [],
     sleeps: [],
@@ -345,7 +348,10 @@ export function machine(hooks: Hooks = INERT_HOOKS, under: Under = KILN): Machin
           return { kind: "unread", why: "spawnSync ps EAGAIN" };
         }
         const started = fake.started.get(pid);
-        return started === undefined ? { kind: "none" } : { kind: "found", child: { pid, started } };
+        if (started === undefined) {
+          return { kind: "none" };
+        }
+        return fake.stopped.has(pid) ? { kind: "found", child: { pid, started }, stopped: true } : { kind: "found", child: { pid, started } };
       },
       // A pause takes a step too, as a sleep does: the machine changes while the run waits.
       pause: (ms) => {

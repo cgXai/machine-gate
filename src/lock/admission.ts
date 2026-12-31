@@ -44,6 +44,11 @@ export interface Ticket {
    * policy's `lowest`, as a ticket another version wrote reads.
    */
   readonly priority?: number;
+  /**
+   * `false` while its run is outside its own machine bounds (a load ceiling or a window of its own), so that it holds
+   * no run back that is inside its own; absent, ready, as a ticket another version wrote reads.
+   */
+  readonly ready?: false;
 }
 
 /** A waiting process: its host, and its pid with its start time, so that a reused pid never passes for it. */
@@ -77,12 +82,20 @@ export function chargeOf(charged: number | undefined, runClass: RunClass, lowest
 }
 
 /**
- * How many of `others` go before `own`: those of its class that `ordered` puts first, a GPU ticket left out while the
- * GPU slot is held (`gpuHeld`), since it cannot go and so holds no run back. Read from the tickets alone, so that two
- * runs counting from the same queue never each count the other.
+ * Whether `queued` can take its turn now, and so hold back a run it goes before: its waiter is not stopped (its id
+ * not in `stopped`), it is ready, and it is no GPU ticket while the GPU slot is held (`gpuHeld`). A ticket that cannot
+ * is passed over, never removed: it counts again once it can.
  */
-export function countAhead(others: readonly Ticket[], own: Ticket, policy: Policy, now: number, gpuHeld: boolean): number {
-  return others.filter((queued) => queued.runClass === own.runClass && !(queued.gpu === true && gpuHeld) && ordered([queued, own], policy, now)[0] === queued).length;
+export function canGo(queued: Ticket, stopped: ReadonlySet<string>, gpuHeld: boolean): boolean {
+  return !stopped.has(queued.id) && queued.ready !== false && !(queued.gpu === true && gpuHeld);
+}
+
+/**
+ * How many of `others` go before `own`: those of its class that can take their turn now (`canGo`) and that `ordered`
+ * puts first. Read from the tickets alone, so that two runs counting from the same queue never each count the other.
+ */
+export function countAhead(others: readonly Ticket[], own: Ticket, policy: Policy, now: number, gpuHeld: boolean, stopped: ReadonlySet<string>): number {
+  return others.filter((queued) => queued.runClass === own.runClass && canGo(queued, stopped, gpuHeld) && ordered([queued, own], policy, now)[0] === queued).length;
 }
 
 /**

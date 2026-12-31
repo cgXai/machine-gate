@@ -160,6 +160,10 @@ export function parseTicket(value: unknown, most = PID_MOST): Ticket | string {
   if (gpu !== undefined && gpu !== true) {
     return "no valid GPU mark";
   }
+  const { ready } = value;
+  if (ready !== undefined && ready !== false) {
+    return "no valid readiness";
+  }
   const { priority } = value;
   if (priority !== undefined && !(Number.isSafeInteger(priority) && atLeast(priority, 0) && priority <= PRIORITY_MOST)) {
     return "no valid priority";
@@ -176,6 +180,7 @@ export function parseTicket(value: unknown, most = PID_MOST): Ticket | string {
     ...(first === undefined ? {} : { first }),
     ...(gpu === undefined ? {} : { gpu }),
     ...(priority === undefined ? {} : { priority }),
+    ...(ready === undefined ? {} : { ready }),
   };
 }
 

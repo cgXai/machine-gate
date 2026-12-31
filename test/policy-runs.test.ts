@@ -3,7 +3,7 @@
  * the floors, the priorities file and its urgent tier, and the list of prefixes heavy runs may start under.
  */
 
-import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MUTEX_MS } from "../src/lock/run.ts";
@@ -185,6 +185,57 @@ describe("the priorities file", () => {
     });
     expect(await runs(fake, ["--heavy", "x"])).toBe(0);
     expect([fake.err, fake.sleeps.length]).toStrictEqual([[`kiln-gate: waiting, heavy (1 queued ahead, ${rest(30)})`], 1]);
+  });
+
+  it("counts an earlier ticket whose waiter ps cannot read, as a waiting one: a hung or refused ps changes no order", async () => {
+    const { fake } = ranked("{}");
+    queued(fake, foreign("first", 700, "heavy", { enqueuedAt: START - 1 }));
+    fake.unread.add(700);
+    fake.steps.push(() => {
+      rmSync(join(fake.state, "queue", "first.json"));
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect(fake.sleeps.length).toBe(1);
+  });
+
+  it("passes over an earlier ticket whose waiter is stopped, and waits behind it again once it runs", async () => {
+    for (const stopped of [true, false]) {
+      const { fake } = ranked("{}");
+      queued(fake, foreign("first", 700, "heavy", { enqueuedAt: START - 1 }));
+      if (stopped) {
+        fake.stopped.add(700);
+      }
+      fake.steps.push(() => {
+        rmSync(join(fake.state, "queue", "first.json"));
+      });
+      expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+      expect([stopped, fake.sleeps.length]).toStrictEqual([stopped, stopped ? 0 : 1]);
+    }
+  });
+
+  it("passes over an earlier ticket not ready, and marks its own not ready while it is outside its own bounds", async () => {
+    for (const ready of [false, undefined] as const) {
+      const { fake } = ranked("{}");
+      queued(fake, foreign("first", 700, "heavy", { enqueuedAt: START - 1, ...(ready === undefined ? {} : { ready }) }));
+      fake.steps.push(() => {
+        rmSync(join(fake.state, "queue", "first.json"));
+      });
+      expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+      expect([ready, fake.sleeps.length]).toStrictEqual([ready, ready === false ? 0 : 1]);
+    }
+    // Its own ticket, while its load is over its ceiling, then once it is under it.
+    const { fake: own } = ranked("{}");
+    own.readings.load = "99.0";
+    const written: unknown[] = [];
+    own.steps.push(() => {
+      written.push(...readdirSync(join(own.state, "queue")).map((name): unknown => {
+        const parsed: unknown = JSON.parse(readFileSync(join(own.state, "queue", name), "utf8"));
+        return Reflect.get(Object(parsed), "ready");
+      }));
+      own.readings.load = "1.0";
+    });
+    expect(await runs(own, ["--heavy", "x"])).toBe(0);
+    expect(written).toStrictEqual([false]);
   });
 
   it("says a malformed file once, naming its line, and ranks every run alike: the earlier goes first", async () => {

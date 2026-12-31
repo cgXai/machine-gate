@@ -109,7 +109,45 @@ describe("identify and lives", () => {
 
 describe("ps", () => {
   it("runs /bin/ps by its absolute path, in the C locale and UTC, given the time it is passed and killed past it", () => {
-    expect(psCall(41, 2500)).toStrictEqual(["/bin/ps", ["-o", "lstart=", "-p", "41"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, timeout: 2500, killSignal: "SIGKILL" }]);
+    expect(psCall(41, 2500)).toStrictEqual(["/bin/ps", ["-o", "lstart=", "-o", "stat=", "-p", "41"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, timeout: 2500, killSignal: "SIGKILL" }]);
+  });
+
+  it("reads a process stopped by its state's T, its start time apart, and no other state or none as stopped", () => {
+    const list = (out: string) => (): Listing => ({ kind: "listed", out });
+    const start = "Thu Dec 31 08:50:12 2026";
+    const read = (out: string): ReturnType<typeof identify> => identify(41, 2500, list(out));
+    const found = { kind: "found", child: { pid: 41, started: start } } as const;
+    expect([`${start}     TN  \n`, `${start} T+\n`, `${start} T\n`].map(read)).toStrictEqual([0, 1, 2].map(() => ({ ...found, stopped: true })));
+    // Running, sleeping, waiting, a state it does not know, and none at all: not stopped.
+    expect([`${start}     SN  \n`, `${start} Ss\n`, `${start} R\n`, `${start} U\n`, `${start} ?\n`, `${start} tN\n`, `${start}\n`].map(read)).toStrictEqual([0, 1, 2, 3, 4, 5, 6].map(() => found));
+  });
+
+  it("reads a real process stopped while it is, and running again once continued", async () => {
+    const child = spawn("sleep", ["30"]);
+    const ended = new Promise((done) => child.once("exit", done));
+    const pid = child.pid ?? 0;
+    /** The readings until one shows `stopped` as wanted, at most 2000: a signal lands within a few readings. */
+    const until = (wanted: boolean): number => {
+      for (let tries = 1; tries <= 2000; tries += 1) {
+        const seen = identify(pid, READ_TIMEOUT_MS);
+        if (seen.kind === "found" && (seen.stopped === true) === wanted) {
+          return tries;
+        }
+      }
+      return 0;
+    };
+    let stopped: number;
+    let running: number;
+    try {
+      process.kill(pid, "SIGSTOP");
+      stopped = until(true);
+      process.kill(pid, "SIGCONT");
+      running = until(false);
+    } finally {
+      child.kill("SIGKILL");
+      await ended;
+    }
+    expect([stopped > 0, running > 0]).toStrictEqual([true, true]);
   });
 
   it("reads a live process's start time, and nothing once it has ended", async () => {

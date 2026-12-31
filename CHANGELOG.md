@@ -21,6 +21,10 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
 
 ### Fixed
 
+- A waiting run stopped by Ctrl-Z or a `SIGSTOP` no longer holds back every later run of its class, nor, as a
+  measure, every light and heavy run: it is passed over while `ps` reads it as stopped, and takes its turn again
+  once it runs. A measure that holds its place keeps the light runs out whatever its state. A run outside its own
+  machine bounds is passed over too, where it held its class while it was first.
 - Runs given different priorities files or urgent floors on one lock agree on one order: each run writes on its
   ticket the priority its own settings charge it at, and every run orders the queue from the tickets alone, where each
   charged every ticket by its own table and two runs could each count the other ahead, both waiting up to 3 hours.
