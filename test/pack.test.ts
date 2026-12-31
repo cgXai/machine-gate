@@ -308,6 +308,20 @@ describe("the links of the shipped Markdown files", () => {
     expect(problems(["```", "code", "``` \t", "[z](docs/c.md)"])).toStrictEqual(["README.md:4: links docs/c.md, which the package does not ship"]);
   });
 
+  it("read a bare URL up to an ASCII whitespace character or a `<`, as the GFM spec's autolinks end, never at another blank", () => {
+    // A page keeps a no-break space, a line separator or an ideographic space inside the URL; the line separator is
+    // shown escaped.
+    expect(["\u00a0", "\u2028", "\u3000"].map((blank) => problems([`www.github.com/owner/tool/blob/main/x${blank}y`]))).toStrictEqual([
+      [at(1, "main", "www.github.com/owner/tool/blob/main/x\u00a0y")],
+      [at(1, "main", "www.github.com/owner/tool/blob/main/x\\u2028y")],
+      [at(1, "main", "www.github.com/owner/tool/blob/main/x\u3000y")],
+    ]);
+    // Each ASCII whitespace character and a `<` end it (a `<` before a space, which opens no tag).
+    expect([" ", "\t", "\u000b", "\f", "\r", "\n", "< "].map((end) => problems([`www.github.com/owner/tool/blob/main/x${end}y`]))).toStrictEqual(
+      Array.from({ length: 7 }, () => [at(1, "main", "www.github.com/owner/tool/blob/main/x")]),
+    );
+  });
+
   it("read a link's target up to a space or an ASCII control character alone, as a page does, never at another blank", () => {
     // A page keeps a no-break space, a line separator or an ideographic space inside the target, so it links to no
     // shipped file; the line separator is shown escaped.
