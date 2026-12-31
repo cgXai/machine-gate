@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { parseSettings } from "../src/lock/settings.ts";
-import { ceilingGiven, ceilingOf, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, MEMORY_QUERY, MOST_LIGHT_SLOTS, NO_CEILING, outside, PATH_SHOWN, squeezed } from "../src/lock/readings.ts";
+import { ceilingGiven, ceilingOf, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, MEMORY_QUERY, MOST_LIGHT_SLOTS, NO_CEILING, outside, PATH_SHOWN, settingValue } from "../src/lock/readings.ts";
 
 /** The name an invented project's settings give the lock, which every message carries. */
 const TOOL = "orchard-gate";
@@ -36,14 +36,15 @@ describe("the machine's readings", () => {
     expect(kib.map((count) => diskShown(count))).toStrictEqual(["11.99", "12.00", "0.00", "0.00", "0.01", "0.10", "12.24", "12.25", "12.29", "1048576.00"]);
   });
 
-  it("squeeze a setting's text of every space, tab and newline, as tr -d does", () => {
-    expect([squeezed(" 1 2\t\n"), squeezed(undefined)]).toStrictEqual(["12", ""]);
+  it("trim a setting's text at its ends only, as the settings file trims a value, and keep the blanks inside it", () => {
+    expect([settingValue(" 1 2\t\n"), settingValue(" 30"), settingValue("30 "), settingValue("30\r\n"), settingValue(undefined)]).toStrictEqual(["1 2", "30", "30", "30", ""]);
   });
 });
 
 describe("each setting's file against its key", () => {
   it("accepts exactly the values its key accepts in the settings file, at each edge and past it", () => {
-    const corpus = ["0", "1", "8", "9", "12", "15", "25", "25.5", "99", "100", "101", "300", "0.5", "1.25", "12.", ".5", "1e2", "-1", "x", "off", "OFF", "Off", "of", "offf", ""];
+    // Blanks inside a value and around it too: the settings file trims a value at its ends only, and so does each file.
+    const corpus = ["0", "1", "8", "9", "12", "15", "25", "25.5", "99", "100", "101", "300", "0.5", "1.25", "12.", ".5", "1e2", "-1", "x", "off", "OFF", "Off", "of", "offf", "1 2", "1\t2", " 12", "12 ", "o ff", ""];
     const pairs = [
       ["memory_floor", floorReader(TOOL, "/m")],
       ["load_ceiling", ceilingReader(TOOL, "/c")],
@@ -82,27 +83,79 @@ describe("the settings' files", () => {
   it("say a text that is no value, and its path, escaped and cut at GIVEN_SHOWN and PATH_SHOWN, so that the line stays one", () => {
     expect([GIVEN_SHOWN, PATH_SHOWN]).toStrictEqual([80, 300]);
     const path = `/x\u001b[2J${"p".repeat(400)}`;
-    // Squeezed first, so the CR and the escape are what is left of the text; 78 of the x fit after them.
-    const said = ceilingReader(TOOL, path)(`\r\u001b${"x".repeat(100)}\n`, 1500).said;
-    expect(said).toBe(`${TOOL}: /x\\u001b[2J${"p".repeat(294)}… holds no number with two decimals at most, nor off (\\u000d\\u001b${"x".repeat(78)}…): ignored`);
+    // Trimmed at its ends first, so the escape and the CR inside are what is left before the x; 78 of the x fit after them.
+    const said = ceilingReader(TOOL, path)(`\u001b\r${"x".repeat(100)}\n`, 1500).said;
+    expect(said).toBe(`${TOOL}: /x\\u001b[2J${"p".repeat(294)}… holds no number with two decimals at most, nor off (\\u001b\\u000d${"x".repeat(78)}…): ignored`);
   });
 
   it("take the file's value, parsed, else the fallback, and say a text that is no value once until it changes", () => {
     const read = ceilingReader(TOOL, "/c");
-    expect(read("8.5\n", 1500)).toStrictEqual({ value: 850, said: undefined });
     expect(read(undefined, 1500)).toStrictEqual({ value: 1500, said: undefined });
     expect(read("", 1500)).toStrictEqual({ value: 1500, said: undefined });
+    expect(read("8.5\n", 1500)).toStrictEqual({ value: 850, said: undefined });
     expect(read("high", 1500)).toStrictEqual({ value: 1500, said: `${TOOL}: /c holds no number with two decimals at most, nor off (high): ignored` });
     expect(read("high", 1500)).toStrictEqual({ value: 1500, said: undefined });
-    expect([read("8", 1500).value, read("8.55", 1500).value, read("10.12", 1500).value, read("0.05", 1500).value]).toStrictEqual([800, 855, 1012, 5]);
-    expect(read("high", 1500).said).toBeUndefined();
     expect(read("1.2.3", 1500).said).toBe(`${TOOL}: /c holds no number with two decimals at most, nor off (1.2.3): ignored`);
+    expect([read("8", 1500).value, read("8.55", 1500).value, read("10.12", 1500).value, read("0.05", 1500).value]).toStrictEqual([800, 855, 1012, 5]);
   });
 
-  it("say a text that is no value again only once another text that is no value came between, an empty file not counting", () => {
+  it("say a text that is no value again each time it comes back after a value, and after another text that is no value", () => {
     const read = ceilingReader(TOOL, "/c");
-    expect([read("high", 1500).said, read("", 1500).said, read(undefined, 1500).said, read("high", 1500).said]).toStrictEqual([`${TOOL}: /c holds no number with two decimals at most, nor off (high): ignored`, undefined, undefined, undefined]);
-    expect([read("low", 1500).said, read("high", 1500).said]).toStrictEqual([`${TOOL}: /c holds no number with two decimals at most, nor off (low): ignored`, `${TOOL}: /c holds no number with two decimals at most, nor off (high): ignored`]);
+    const high = `${TOOL}: /c holds no number with two decimals at most, nor off (high): ignored`;
+    expect([read("high", 1500), read("8", 1500), read("high", 1500), read("high", 1500)]).toStrictEqual([
+      { value: 1500, said: high },
+      { value: 800, said: undefined },
+      { value: 1500, said: high },
+      { value: 1500, said: undefined },
+    ]);
+    expect([read("low", 1500).said, read("high", 1500).said]).toStrictEqual([`${TOOL}: /c holds no number with two decimals at most, nor off (low): ignored`, high]);
+  });
+
+  it("keep, while a file is empty, the value its last text gave, else the fallback, in silence", () => {
+    // A writer that truncates, then writes (`echo 50 > file`), leaves the file empty for a moment: that poll keeps the value in force.
+    const read = floorReader(TOOL, "/m");
+    expect([read("", 30), read("50\n", 30), read("", 30), read("\n", 30), read(" \t", 30), read("40", 30)]).toStrictEqual([
+      { value: 30, said: undefined },
+      { value: 50, said: undefined },
+      { value: 50, said: undefined },
+      { value: 50, said: undefined },
+      { value: 50, said: undefined },
+      { value: 40, said: undefined },
+    ]);
+    // A text that is no value puts the fallback in force, which an empty file then keeps.
+    expect([read("lots", 30), read("", 30)]).toStrictEqual([
+      { value: 30, said: `${TOOL}: /m holds no whole percent from 0 to 100 (lots): ignored` },
+      { value: 30, said: undefined },
+    ]);
+  });
+
+  it("say once that a file which gave a value is gone, the fallback then in force, and nothing of a file absent from the start", () => {
+    const read = diskFloorReader(TOOL, "/d\u001b");
+    expect([read(undefined, 1200), read("20", 1200), read(undefined, 1200), read(undefined, 1200), read("", 1200)]).toStrictEqual([
+      { value: 1200, said: undefined },
+      { value: 2000, said: undefined },
+      { value: 1200, said: `${TOOL}: /d\\u001b is gone: the settings' value applies` },
+      { value: 1200, said: undefined },
+      { value: 1200, said: undefined },
+    ]);
+    // Gone after a text that is no value: the fallback was already in force, and its line already said.
+    expect([read("lots", 1200).said, read(undefined, 1200).said]).toStrictEqual([`${TOOL}: /d\\u001b holds no number with two decimals at most (lots): ignored`, undefined]);
+  });
+
+  it("read a file of two lines, or a value with a blank inside, as no value, said whole, never as one number made of both", () => {
+    const cases = [
+      [ceilingReader(TOOL, "/c"), 1500, "8\n12\n", `${TOOL}: /c holds no number with two decimals at most, nor off (8\\u000a12): ignored`],
+      [floorReader(TOOL, "/m"), 30, "3\n0\n", `${TOOL}: /m holds no whole percent from 0 to 100 (3\\u000a0): ignored`],
+      [floorReader(TOOL, "/m"), 30, "3 0", `${TOOL}: /m holds no whole percent from 0 to 100 (3 0): ignored`],
+      [diskFloorReader(TOOL, "/d"), 1200, "12\n20\n", `${TOOL}: /d holds no number with two decimals at most (12\\u000a20): ignored`],
+      [lightSlotsReader(TOOL, "/l"), 2, "1\t2", `${TOOL}: /l holds no count of light slots from 1 to 8 (1\\u00092): ignored`],
+    ] as const;
+    expect(cases.map(([read, fallback, text]) => read(text, fallback))).toStrictEqual(cases.map(([, fallback, , said]) => ({ value: fallback, said })));
+  });
+
+  it("read a value with blanks or a carriage return at its ends as the value, as the settings file does", () => {
+    const texts = [" 30 ", "30\n", "30\r\n", " 30", "30 ", "\t30\t"];
+    expect(texts.map((text) => floorReader(TOOL, "/m")(text, 20))).toStrictEqual(texts.map(() => ({ value: 30, said: undefined })));
   });
 
   it("hold the memory floor to whole percents and the disk floor to hundredths of a GiB", () => {

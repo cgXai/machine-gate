@@ -30,7 +30,7 @@ import { IDLE_SHARE, tenthsOf } from "./idle-app.ts";
 import { READ_TIMEOUT_MS } from "./query.ts";
 import { absent } from "./places.ts";
 import { PRIORITY_RANGE, priorityOf } from "./policy-files.ts";
-import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING } from "./readings.ts";
+import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING, settingValue } from "./readings.ts";
 import { hundredthsOf, milliseconds, percent, wholeAndFraction } from "./quantities.ts";
 import { ruleOf, type Rule } from "./rules.ts";
 import { markdownProse } from "./words.ts";
@@ -504,7 +504,8 @@ export function parseSettings(text: string, file: string, home: string | undefin
     if (equals === -1 || !KEY.test(key)) {
       return { error: refusal(file, number, `not a key = value line: '${escaped(line, 80)}'`) };
     }
-    const value = line.slice(equals + 1).trim();
+    // Trimmed as a setting's file is (`settingValue`), so that the key and its file accept the same values.
+    const value = settingValue(line.slice(equals + 1));
     if (inRules) {
       const why = value === "" ? `${key} has no value` : rules.at(-1)?.kind === "default" ? "a rule after the default, which always holds, would never hold" : undefined;
       const read = why === undefined ? ruleOf(key, value, number) : { why };

@@ -83,6 +83,15 @@ changes; that rule is held by review, not by a check.
   that a clone's TypeScript entry failed under them with a stack trace instead of one line and exit 2.
 - The README shows the `<name>` of the idle-mark refusal and of `calm_process`'s range, which a page dropped as an
   unknown tag: the blocks it takes from the code write `<`, `>` and `&` as entities outside code spans.
+- A floor's or the ceiling's file (`memory_floor_file`, `load_ceiling_file`, `disk_floor_file`, `light_slots_file`)
+  is trimmed at its ends only, as the settings file trims a key's value, so that both accept the same values: a file
+  of two lines or a value with a blank inside is no value, said, where every blank was removed and `8` then `12` read
+  as a ceiling of 812, turning the load bound off in silence; a CRLF file reads as its value.
+- A floor's or the ceiling's file never loosens its bound in silence: an empty file, which a writer that truncates
+  then writes leaves for a moment, keeps the value in force (the settings' once the file could not be read, never the
+  file's older value); a file removed after it gave a value is said once; and a text that is no value is said again
+  each time it comes back after a value, where each of these gave the settings' value without a word. The README says
+  how each case reads, and to write each file by rename.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

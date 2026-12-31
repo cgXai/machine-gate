@@ -350,9 +350,12 @@ const NO_SWEEP: Sweeper = {
 
 /**
  * A threshold's reading at each poll, given its settings' value: the value its file `file` holds, read by the reader
- * `make` gives for it, else that value; that value alone when no file overrides it. A file that cannot be read
- * (`fileText`) gives that value too, said once under the settings' name `tool` while its cause stays the same, so that
- * a bound is never loosened in silence.
+ * `make` gives for it, else that value; that value alone when no file overrides it. Each of the file's states is said
+ * under the settings' name `tool`, so that a bound is never loosened in silence: a file that cannot be read
+ * (`fileText`) gives that value and puts it in force, said once while its cause stays the same; an absent one gives it
+ * too, said once when the file gave the value in force before; an empty one keeps the value in force, the file's last
+ * value or that one; a text that is no value gives that value, said once each time it comes (the reader's own cases,
+ * `readings.ts`).
  */
 function overridden<T>(tool: string, file: string | undefined, make: (path: string) => Reader<T>): (fallback: T) => Setting<T> {
   // Stryker disable next-line ConditionalExpression,BlockStatement: with no file, a reader of no path reads no text, as of an absent file, and gives the fallback alike; equivalent.
@@ -366,6 +369,9 @@ function overridden<T>(tool: string, file: string | undefined, make: (path: stri
     if (text.kind === "refused") {
       const fresh = text.why !== refused;
       refused = text.why;
+      // The settings' value is in force from here: the reader reads the file as absent, so that an empty file next
+      // keeps that value and a removal says nothing more; its own line is dropped, since this one says it.
+      read(undefined, fallback);
       return { value: fallback, said: fresh ? `${tool}: ${escaped(file, PATH_SHOWN)} cannot be read (${escaped(text.why, GIVEN_SHOWN)}): the settings' value applies` : undefined };
     }
     refused = undefined;

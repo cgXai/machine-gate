@@ -284,6 +284,17 @@ twice.
 | `hold_heavy_file` | path | none | a path: absolute, under `~/`, or relative to the settings file's directory | `~/.config/acme-gate/heavy-prefixes` | no | none: every heavy run may start |
 <!-- settings-keys:end -->
 
+**The floors' files.** `memory_floor_file`, `load_ceiling_file`, `disk_floor_file` and `light_slots_file` are read
+again at every poll, each holding one value as its key takes it, trimmed at its ends as a key's value is:
+`echo 30 > file` reads as 30, while a file of two lines (`8` then `12`) or a value with a blank inside is no value,
+never one number made of both. A file that holds no value gives its key's value (the variable's, else the
+settings'), said on stderr once, and again each time such a text comes back after a value. A file that cannot be
+read gives the key's value too, which is then the value in force, said once while its cause stays the same. An empty
+file keeps the value in force, so that a poll that falls between a writer's truncate and its write changes nothing.
+A file removed gives the key's value, said once when the file gave the value in force. Write each file by rename
+(write a file beside it, then `mv` it over), so that a poll never sees it half written; remove it to go back to the
+key's value.
+
 **Policy files.** Four keys name files the run reads again at every poll, so that a change takes effect without a
 restart. Each is refused at load in any form but its own, with one line naming the settings file and the line; a file
 that turns bad while runs wait is said once, on stderr, with its own file and line.

@@ -1233,6 +1233,87 @@ describe("run", () => {
     expect(fake.err.filter((line) => line.includes("cannot be read"))).toStrictEqual([`kiln-gate: ${file} cannot be read (EACCES): the settings' value applies`]);
   });
 
+  it("says once a bound's file that is gone after it gave a value, and nothing of one absent from the start", async () => {
+    const fake = machine();
+    const file = fake.env["KILN_MEMORY_FLOOR_FILE"] ?? "";
+    writeFileSync(file, "40\n");
+    // Free memory 35% is under the file's 40, over the settings' 30: the run waits on the file, then on the load alone.
+    fake.readings.free = "35";
+    fake.readings.load = "16";
+    fake.steps.push(
+      () => {
+        rmSync(file);
+      },
+      () => undefined,
+      () => {
+        fake.readings.load = "1.0";
+      },
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect(fake.err.filter((line) => line.includes("is gone"))).toStrictEqual([`kiln-gate: ${file} is gone: the settings' value applies`]);
+    const never = machine();
+    expect(existsSync(never.env["KILN_MEMORY_FLOOR_FILE"] ?? "")).toBe(false);
+    never.readings.load = "16";
+    never.steps.push(() => undefined, () => {
+      never.readings.load = "1.0";
+    });
+    expect(await runs(never, ["--heavy", "x"])).toBe(0);
+    expect(never.err.filter((line) => line.includes("is gone"))).toStrictEqual([]);
+  });
+
+  it("puts the settings' bound in force when a bound's file cannot be read, so that an empty file then keeps that bound, not the file's old value", async () => {
+    const fake = machine();
+    const file = fake.env["KILN_MEMORY_FLOOR_FILE"] ?? "";
+    writeFileSync(file, "40\n");
+    fake.readings.free = "35";
+    fake.readings.load = "16";
+    fake.steps.push(
+      () => {
+        shut(file, 0o000);
+      },
+      () => {
+        chmodSync(file, 0o600);
+        writeFileSync(file, "");
+      },
+      () => undefined,
+      () => {
+        fake.readings.free = "50";
+        fake.readings.load = "1.0";
+      },
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    // Free memory 35%: under the file's 40, over the settings' 30, which apply while it cannot be read and are kept
+    // while it is empty, so that the wait stays on the load alone.
+    expect([waits(fake), fake.err.filter((line) => !line.includes("waiting"))]).toStrictEqual([
+      [
+        ["memory", "free memory under its floor"],
+        ["load", "load over its ceiling"],
+      ],
+      [`kiln-gate: ${file} cannot be read (EACCES): the settings' value applies`],
+    ]);
+  });
+
+  it("says nothing more of a bound's file removed once it could not be read: the settings' bound was in force, and said so", async () => {
+    const fake = machine();
+    const file = fake.env["KILN_MEMORY_FLOOR_FILE"] ?? "";
+    writeFileSync(file, "40\n");
+    fake.readings.free = "35";
+    fake.readings.load = "16";
+    fake.steps.push(
+      () => {
+        shut(file, 0o000);
+      },
+      () => {
+        rmSync(file);
+      },
+      () => {
+        fake.readings.load = "1.0";
+      },
+    );
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect(fake.err.filter((line) => !line.includes("waiting"))).toStrictEqual([`kiln-gate: ${file} cannot be read (EACCES): the settings' value applies`]);
+  });
+
   it("waits on a load it cannot read until it can, and starts at once on any load, read or not, under no ceiling", async () => {
     const closed = machine();
     closed.readings.load = "x";
