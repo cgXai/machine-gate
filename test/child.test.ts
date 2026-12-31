@@ -196,9 +196,12 @@ describe("ps", () => {
       vi.stubEnv("LANG", "fr_FR.UTF-8");
       vi.stubEnv("TZ", "UTC");
       // The locale is in force on its own: a plain ps of this environment names the day and month in French
-      // (macOS ships fr_FR; a host without it would fail here rather than pass without proving the locale).
-      const french: Readonly<Record<string, string>> = { Mon: "lun.", Tue: "mar.", Wed: "mer.", Thu: "jeu.", Fri: "ven.", Sat: "sam.", Sun: "dim." };
-      expect(plain(process.env).split(" ")[0]).toBe(french[String(reference.split(" ")[0])]);
+      // (macOS ships fr_FR; a host without it would fail here rather than pass without proving the locale). Its
+      // spelling varies with the system's locale data, `jeu.` on macOS 26 and `Jeu` on macOS 10.15.4 (seen
+      // 2026-12-31), so the day is compared as a word, lower case and without its point; the C locale's `Thu` is no
+      // such word.
+      const french: Readonly<Record<string, string>> = { Mon: "lun", Tue: "mar", Wed: "mer", Thu: "jeu", Fri: "ven", Sat: "sam", Sun: "dim" };
+      expect(plain(process.env).split(" ")[0]?.toLowerCase().replace(/\.$/u, "")).toBe(french[String(reference.split(" ")[0])]);
       expect(identify(process.pid, READ_TIMEOUT_MS)).toStrictEqual({ kind: "found", child: { pid: process.pid, started: reference } });
     } finally {
       vi.unstubAllEnvs();
