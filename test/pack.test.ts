@@ -298,6 +298,10 @@ describe("the links of the shipped Markdown files", () => {
     ]);
   });
 
+  it("read a fence whose words hold a line separator as a fence, as a page does, since only a line feed or a carriage return ends its line", () => {
+    expect(problems(["```\u2028x", "[z](docs/c.md)", "```", "[y](docs/c.md)"])).toStrictEqual(["README.md:4: links docs/c.md, which the package does not ship"]);
+  });
+
   it("hold in the README and the changelog the package ships, against its files and its version's tag", () => {
     const sources = filesUnder(fileURLToPath(new URL("../src", import.meta.url)));
     const shipped = expectedFiles(sources);

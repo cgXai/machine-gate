@@ -36,8 +36,11 @@ export function packProblems(shipped: readonly string[], sources: readonly strin
   return [...missing, ...more];
 }
 
-/** A fence opening or closing a fenced code block: up to three spaces, then three or more backticks or tildes. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/u;
+/**
+ * A fence opening or closing a fenced code block: up to three spaces, then three or more backticks or tildes, then its
+ * words to the line's end, which only a line feed or a carriage return makes (a line separator is one of its words).
+ */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)/su;
 
 /**
  * A code span: a run of backticks, not escaped, then the fewest characters up to a run of the same length, never
