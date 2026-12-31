@@ -53,7 +53,7 @@ import { chargeOf, countAhead, type Policy, type RunClass, type Ticket } from ".
 import { livesBy, type Child, type Reading } from "./child.ts";
 import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, waitingMark, type Places } from "./places.ts";
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
-import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
+import { parseReserve, reserve, reserveForm, type ReserveIo } from "./reservation.ts";
 import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
 import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, SETTINGS_VARIABLE, USER_SETTINGS, variable as prefixed, type Settings, type Variable } from "./settings.ts";
 import { directoryState, type Edit, type Snapshot, type State } from "./state.ts";
@@ -890,6 +890,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     return refused(usage, settings);
   }
   if (rest[0] === "--reserve") {
+    // Its words first: a usage error is the caller's to fix, so it is said with its hint before the machine's state is
+    // read, whatever the lock's directory is.
+    const request = parseReserve(settings.name, script, rest);
+    if (request.kind === "refused") {
+      io.err(`${request.error}\n`);
+      return 2;
+    }
     const reserving = settingsOf(io.env, settings);
     const reservingProblem = lockParentProblem(reserving.lock, io.uid, hooks.sharedParents);
     if (reservingProblem !== undefined) {

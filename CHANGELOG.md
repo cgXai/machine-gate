@@ -110,6 +110,8 @@ changes; that rule is held by review, not by a check.
   file's older value); a file removed after it gave a value is said once; and a text that is no value is said again
   each time it comes back after a value, where each of these gave the settings' value without a word. The README says
   how each case reads, and to write each file by rename.
+- `--reserve` refuses a wrong word (its pid, its duration, its form) with its usage hint before it reads the lock's
+  directory, where a lock's directory missing, another user's or writable by others was said first, without the hint.
 
 ## [0.1.0-alpha.1] - 2026-12-26
 

@@ -484,6 +484,46 @@ describe("run", () => {
     expect(seen).toStrictEqual(refusals.map(([args]) => [args.join(" "), 2, 1, true, []]));
   });
 
+  it("gives every usage refusal its hint whatever the lock's directory: missing, another user's, or others may write in", async () => {
+    // A usage error is the caller's to fix and is said first: a machine refusal before it would hide the hint that
+    // names the usage, as a lock's directory the system or its user left wrong did on another Mac.
+    const refusals: readonly (readonly string[])[] = [["--bogus", "true"], ["--light"], ["--light", ""], ["--reserve", "x", "--for", "1h"], ["--reserve", "7", "--for", "5h"], ["--reserve", "7"]];
+    /** A wrong lock's directory: what it is, how the fake is put in it, and what the lock's check says of it. */
+    const wrongs: readonly (readonly [string, (fake: Machine) => void, (fake: Machine) => string])[] = [
+      ["missing", (fake) => {
+        Object.assign(fake.env, { KILN_LOCK: join(dirname(fake.lock), "gone", "lock") });
+      }, (fake) => `the lock ${join(dirname(fake.lock), "gone", "lock")} cannot be kept there: its directory ${join(dirname(fake.lock), "gone")} does not exist`],
+      ["another user's", (fake) => {
+        Object.assign(fake.env, { KILN_LOCK: "/usr/kiln-lock" });
+      }, () => "the lock /usr/kiln-lock cannot be kept there: its directory /usr is owned by another user"],
+      ["writable by its group", (fake) => {
+        shut(dirname(fake.lock), 0o770);
+      }, (fake) => `the lock ${fake.lock} cannot be kept there: its directory ${dirname(fake.lock)} is writable by others`],
+      ["writable by all", (fake) => {
+        shut(dirname(fake.lock), 0o777);
+      }, (fake) => `the lock ${fake.lock} cannot be kept there: its directory ${dirname(fake.lock)} is writable by others`],
+    ];
+    const seen = await Promise.all(
+      wrongs.flatMap(([wrong, setUp]) => refusals.map(async (args) => {
+        const fake = machine();
+        setUp(fake);
+        const code = await runs(fake, args);
+        chmodSync(dirname(fake.lock), 0o700);
+        return [wrong, args.join(" "), code, fake.err.length, inUsageForm(fake.err[0] ?? "", "kiln-gate", fake.script) ? "a usage line" : fake.err[0], fake.commands];
+      })),
+    );
+    expect(seen).toStrictEqual(wrongs.flatMap(([wrong]) => refusals.map((args) => [wrong, args.join(" "), 2, 1, "a usage line", []])));
+    // The control: each wrong directory is refused for a run whose words are right, so that it is in force above.
+    const right = await Promise.all(wrongs.map(async ([wrong, setUp, said]) => {
+      const fake = machine();
+      setUp(fake);
+      const code = await runs(fake, ["--reserve", String(SELF), "--for", "1h"]);
+      chmodSync(dirname(fake.lock), 0o700);
+      return { seen: [wrong, code, fake.err], expected: [wrong, 2, [`error: kiln-gate: ${said(fake)}; no reservation made`]] };
+    }));
+    expect(right.map(({ seen: got }) => got)).toStrictEqual(right.map(({ expected }) => expected));
+  });
+
   it("builds every usage hint of the lock through its one builder: no module but words.ts writes the hint by hand", () => {
     const dir = new URL("../src/lock/", import.meta.url);
     const byHand = readdirSync(dir)
