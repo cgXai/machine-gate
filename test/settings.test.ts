@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { section } from "../gates/sections.ts";
 import { refusalsList } from "../src/lock/disturbers.ts";
+import { exitsSection } from "../src/lock/exits.ts";
 import { rulesTable } from "../src/lock/rules.ts";
 import { run, settingsOf, settingUsage, type RunIo } from "../src/lock/run.ts";
 import { DEFAULT_PREFIX, defaults, KEYS, loadSettings, merged, namesOf, parseSettings, schemaTable, SETTINGS_VARIABLE, passwdHome, userSettings, variable, VARIABLES, variablesTable, type Settings } from "../src/lock/settings.ts";
@@ -516,10 +517,14 @@ describe("the settings' documented schema", () => {
     expect(between(README, "disturbers-refusals")).toBe(refusalsList());
   });
 
+  it("writes the exit codes from the code's one table, a command's own 2 said to read as a refusal does", () => {
+    expect([between(README, "exit-codes"), exitsSection().includes("or the command's own 2")]).toStrictEqual([exitsSection(), true]);
+  });
+
   it("writes every block the README takes from the code with no tag outside code, which a page would drop", () => {
     // Code spans removed, what is left is what a page renders as text: a < opening a word is a tag it drops.
     const prose = (block: string): string => block.replaceAll(/`[^`\n]*`/gu, "");
-    const tags = [refusalsList(), schemaTable(), variablesTable(), rulesTable()].flatMap((block) => prose(block).match(/<[a-z/][^>]*>/giu) ?? []);
+    const tags = [refusalsList(), schemaTable(), variablesTable(), rulesTable(), exitsSection()].flatMap((block) => prose(block).match(/<[a-z/][^>]*>/giu) ?? []);
     expect(tags).toStrictEqual([]);
   });
 

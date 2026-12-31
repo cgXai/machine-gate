@@ -61,7 +61,8 @@ import { idleShare, MACOS_BUNDLE, percentOf, shareOf, type Idleness } from "./id
 import { active, factsOf, modeCommand, readMode } from "./mode.ts";
 import { readOf, readValue, type Answer, type Read } from "./query.ts";
 import { hundredthsShown } from "./quantities.ts";
-import { disturbedLine, disturbersOf, firstStarted, ownDisturber, wrongWith, INVALIDATED_EXIT, invalidatedLine, PS_QUERY, running, seen, SHARES_QUERY, turnedBusy, type Invalidated, type Process, type Sighting } from "./disturbers.ts";
+import { disturbedLine, disturbersOf, firstStarted, ownDisturber, wrongWith, invalidatedLine, PS_QUERY, running, seen, SHARES_QUERY, turnedBusy, type Invalidated, type Process, type Sighting } from "./disturbers.ts";
+import { INVALIDATED_EXIT } from "./exits.ts";
 import { wakeOf, type Wake } from "./sleep.ts";
 import { commandShown, rerunShown, scriptShown, usageError, wordShown } from "./words.ts";
 

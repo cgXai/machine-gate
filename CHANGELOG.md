@@ -20,6 +20,9 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   package script.
 
 ### Fixed
+- The README says that a command's own 2 is passed on and reads as a refusal does, told apart by the refusal's
+  `error:` line and the log, where it said that in a run 2 always means the command was not run; its exit codes are
+  written from the code's one table.
 
 - `machine-gate --help` says that a command opening with a dash, not only with `--`, comes after a literal `--`.
 - `--reserve` leaves its keeper from an installed package: the built entry named `keeper.ts`, which the package

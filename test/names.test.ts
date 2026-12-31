@@ -21,7 +21,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
  * The exports a test alone reads, each on purpose: the sources of the README's generated sections, which a test holds
  * equal to the README, so that the README is written from the code. Exactly these, by file under `src/` and name.
  */
-const README_SOURCES = ["lock/disturbers.ts: refusalsList", "lock/rules.ts: rulesTable", "lock/settings.ts: schemaTable", "lock/settings.ts: variablesTable"];
+const README_SOURCES = ["lock/disturbers.ts: refusalsList", "lock/exits.ts: exitsSection", "lock/rules.ts: rulesTable", "lock/settings.ts: schemaTable", "lock/settings.ts: variablesTable"];
 
 
 describe("the comments the run ships", () => {

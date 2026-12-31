@@ -381,22 +381,26 @@ unguarded, said by one line on stderr when it starts (`this measure runs unguard
 
 ## Exit codes
 
+<!-- exit-codes:begin -->
 | Code | Meaning |
 |---|---|
 | 0 | `--help` or `-h`, `--version`, `--mode show`, `--mode set` or `--mode clear`, `--reserve`, done |
-| the command's own | the command ran; its code is passed through unchanged |
+| the command's own | the command ran; its code is passed through unchanged, a 1 or a 2 among them |
 | 1 | the `machine-gate` program itself failed while the command ran (a command's own 1 reads the same); or a sub-command that runs no command could not do its work: `--mode set` or `--mode clear` whose write the file system refused, `--reserve` whose write was refused or whose pid names no process or cannot be read, `--version` whose manifest cannot be read |
-| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, no Node or one too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space) |
+| 2 | the command was not run: a usage error (an unknown option among them), or a refusal before the start (a settings file it cannot use, no Node or one too old, a system other than macOS, a program that cannot load, a nested call, a `/bin/ps` that cannot read the run's start time, a lock, store or place it did not make or others may write in, a store it cannot write for another reason than want of space); or the command's own 2 |
 | 75 | a measure was invalidated by a disturber; rerun it. The command's own code is kept in the log and on the stderr line |
 | 126, 127 | the command could not be executed, or was not found; the line quotes the system's own reason (`spawn <command> ENOENT`, `EACCES`). Found only at the start, after the wait (see What it does not do) |
-| 128 + n | a signal `n` ended the run while it waited |
+| 128 + n | a signal `n` ended the run while it waited, or ended the command (the command's own code) |
 
 A store that cannot be written for want of space (a full disk, a quota reached) is no failure: the run waits, said as
 any wait, and goes once it can write. A store removed while a run waits is made again once; removed again, the run ends
 with 2.
 
-These codes depart on purpose from a common convention that gives every failure but a usage error 1: in a run, 2 always
-means the command was not run, so that a caller tells a refusal apart from the command's own 1, which it passes on.
+These codes depart on purpose from a common convention that gives every failure but a usage error 1: a refusal of
+`machine-gate`'s own is 2, so that a caller tells it apart from the command's own 1, which it passes on. A command's
+own 2 is passed on too and reads as a refusal does; the refusal's one `error:` line, and the log, which records a
+command's start, tell them apart.
+<!-- exit-codes:end -->
 
 Every error is one line on stderr, starting `error:`.
 

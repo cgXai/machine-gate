@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { escaped } from "../src/escaped.ts";
-import { disturbedLine, disturbersOf, firstStarted, inTree, ownDisturber, INVALIDATED_EXIT, invalidatedLine, processesOf, running, seen, SHARED_POLL_MS, turnedBusy, type Process } from "../src/lock/disturbers.ts";
+import { disturbedLine, disturbersOf, firstStarted, inTree, ownDisturber, invalidatedLine, processesOf, running, seen, SHARED_POLL_MS, turnedBusy, type Process } from "../src/lock/disturbers.ts";
+import { INVALIDATED_EXIT } from "../src/lock/exits.ts";
 import { MACOS_BUNDLE, type Idleness } from "../src/lock/idle-app.ts";
 
 /** A name no real process has. */

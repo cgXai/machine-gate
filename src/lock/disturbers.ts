@@ -47,13 +47,12 @@
 import { escaped } from "../escaped.ts";
 import { idleShare, shareOf, type Idleness } from "./idle-app.ts";
 import { failureSaid, type Answer } from "./query.ts";
+import { INVALIDATED_EXIT } from "./exits.ts";
 import { markdownProse } from "./words.ts";
 
 /** How often a measure's run reads the processes, in ms. */
 export const SHARED_POLL_MS = 2000;
 
-/** The exit code of a measure invalidated by a disturber: sysexits' EX_TEMPFAIL, "try again later". */
-export const INVALIDATED_EXIT = 75;
 
 
 /**
