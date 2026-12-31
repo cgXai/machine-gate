@@ -121,12 +121,12 @@ whatever the settings hold. Any other word opening with a dash before the comman
   gone is freed by the next run. There is no unlock command to run by hand.
 - **Signals.** A signal (`INT`, `TERM`, `HUP`) ends a waiting run at once, with 128 + the signal's number and one line
   saying the command was not run. Once the command has started, the place stays held until the command ends, and
-  `machine-gate` passes no signal on: one sent to `machine-gate` alone leaves the command running, and `machine-gate`
-  waits for it and gives back its exit code. Ctrl-C in a terminal reaches the command anyway, since the terminal signals
-  its whole foreground job. To stop a started command, signal the command itself, or the job's process group
-  (`kill -TERM -<pgid>`, the group `ps -o pgid= -p <pid>` gives for `machine-gate`'s pid). Only a `KILL` ends
-  `machine-gate` before its command; the command then outlives it and keeps its place until it ends. Passing `TERM`
-  and `HUP` on to the command is planned for 0.1.0.
+  `machine-gate` passes `TERM` and `HUP` on to the command's own process, then waits for it and gives back its exit code
+  (143 for a command `TERM` ended). `INT` is not passed on: Ctrl-C in a terminal already reaches the command, since the
+  terminal signals its whole foreground job, and a second copy reads to many tools as a forced stop. A command that
+  leaves children of its own passes the signal on to them itself, or not; to reach them all, signal the job's process
+  group (`kill -TERM -<pgid>`, the group `ps -o pgid= -p <pid>` gives for `machine-gate`'s pid). Only a `KILL` ends
+  `machine-gate` before its command; the command then outlives it and keeps its place until it ends.
 - **Nested calls.** A command started by `machine-gate` that calls `machine-gate` again with the same prefix and lock
   is refused (exit 2): it would wait on its own parent. A nested call with another lock or another prefix is not
   refused: it waits for that lock as any run does, even when two prefixes name one lock.

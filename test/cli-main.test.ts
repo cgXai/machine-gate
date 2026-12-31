@@ -16,6 +16,8 @@ class FakeChild extends EventEmitter {
   readonly pid: number | undefined;
   /** Whether it was let go (`unref`). */
   unrefd = false;
+  /** The signals sent to it, in their order. */
+  readonly signals: NodeJS.Signals[] = [];
 
   /** A child of pid `pid`. */
   constructor(pid: number | undefined) {
@@ -27,6 +29,12 @@ class FakeChild extends EventEmitter {
   unref(): this {
     this.unrefd = true;
     return this;
+  }
+
+  /** Sends it `signal`: kept, as a real child is told it. */
+  kill(signal: NodeJS.Signals): boolean {
+    this.signals.push(signal);
+    return true;
   }
 }
 
@@ -312,6 +320,27 @@ describe("the run's world on the process", () => {
     expect([io.identify(undefined, 2500), asked]).toStrictEqual([{ kind: "none" }, []]);
     await io.pause(37);
     expect(timers).toStrictEqual([37]);
+  });
+
+  it("passes TERM and HUP on to the command while it runs, never INT, which a terminal already sends the whole job, and nothing once it ended", () => {
+    const { proc, seen } = processOf(machine(), ["--heavy", "make"]);
+    const io = ioOf(proc, {}, 25, () => undefined, () => "kiln-gate");
+    const codes: number[] = [];
+    io.onSignal((code) => codes.push(code));
+    const send = (signal: NodeJS.Signals): void => {
+      seen.handlers.get(signal)?.();
+    };
+    send("SIGTERM");
+    void io.start("make", [], {}, "kiln-gate");
+    const child = seen.spawns[0]?.child;
+    send("SIGTERM");
+    send("SIGINT");
+    send("SIGHUP");
+    const during = [...(child?.signals ?? [])];
+    child?.emit("exit", null, "SIGTERM");
+    send("SIGTERM");
+    send("SIGHUP");
+    expect([during, child?.signals, codes]).toStrictEqual([["SIGTERM", "SIGHUP"], ["SIGTERM", "SIGHUP"], [143, 143, 130, 129, 143, 129]]);
   });
 
   it("asks whether a pid lives through the process's own probe", () => {

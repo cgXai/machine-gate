@@ -146,6 +146,42 @@ describe("the real entry", () => {
     expect([version.status, version.stdout, version.stderr]).toStrictEqual([0, "7.6.5-built.2\n", ""]);
   }, BUILD_MS);
 
+  it("passes a TERM sent to it alone on to its command, which ends by it: the command's 143, the place given back", async () => {
+    const at = home();
+    const settings = join(at, "settings");
+    writeFileSync(settings, `lock = ${join(at, "lock")}\nstate_dir = ${join(at, "state")}\nmemory_floor = 0\nload_ceiling = off\ndisk_floor = 0\npoll = 0.1\n`);
+    mkdirSync(join(at, "state"));
+    const log = join(at, "state", "log.jsonl");
+    const gate = spawn("/bin/sh", [LAUNCHER, "--light", "/bin/sleep", "30"], { env: { ...envAt(at), MACHINE_GATE_SETTINGS: settings }, stdio: "ignore" });
+    const ended = new Promise<number | null>((done) => gate.once("exit", (code) => {
+      done(code);
+    }));
+    let watcher: FSWatcher | undefined;
+    try {
+      // Its command's start, seen as the log changes: no timer, the test's own timeout bounds the wait.
+      await new Promise<void>((done) => {
+        watcher = watch(join(at, "state"), () => {
+          if (existsSync(log) && readFileSync(log, "utf8").includes('"event":"started"')) {
+            done();
+          }
+        });
+      });
+      gate.kill("SIGTERM");
+      const events: unknown[] = [];
+      expect(await ended).toBe(143);
+      events.push(...readFileSync(log, "utf8").trim().split("\n").map((line): unknown => JSON.parse(line)));
+      expect([events, readdirSync(at).filter((name) => name.startsWith("lock"))]).toMatchObject([[{ event: "started" }, { event: "ended", code: 143 }], []]);
+    } finally {
+      watcher?.close();
+      gate.kill("SIGKILL");
+      // Its command too, by the pid its start logged, so that a failing test or mutant leaves no sleep behind.
+      const child = existsSync(log) ? /"child":(\d+)/u.exec(readFileSync(log, "utf8"))?.[1] : undefined;
+      if (child !== undefined) {
+        spawnSync("/bin/kill", ["-KILL", child]);
+      }
+    }
+  }, 2 * START_MS);
+
   it("leaves from the built package a reservation's keeper, which removes the entry once the reserved process ends", async () => {
     const at = home();
     expect(build(join(at, "dist"))).toStrictEqual([0, "", ""]);

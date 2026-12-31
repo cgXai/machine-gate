@@ -12,6 +12,8 @@ opens with **Breaking**, naming the option, key, variable, exit code or log fiel
   said in one line, exit 1), and `-h` as `--help`; either among other words is refused, exit 2.
 
 ### Changed
+- A started command is passed `TERM` and `HUP` sent to `machine-gate`, and ends by them with its own code, where
+  `machine-gate` passed no signal on and waited for the command to end; `INT` is still not passed on.
 
 - The README plans Linux for 0.2.0: 0.1.0 is for macOS only.
 - The README says how a project's own install is called: `node_modules/.bin/machine-gate`, through `npx` or a

@@ -36,6 +36,13 @@ export function manifestVersion(text: string): string {
 export const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 /**
+ * The signals passed on to a command while it runs: `TERM` and `HUP`, which a timeout, `kill` or a CI's cancel send to
+ * one pid. Never `INT`: Ctrl-C in a terminal already signals the whole foreground job, the command included, and a
+ * second copy reads to many tools as a second Ctrl-C, a forced stop.
+ */
+export const PASSED_ON: readonly (typeof SIGNALS)[number][] = ["SIGTERM", "SIGHUP"];
+
+/**
  * A reservation's keeper's entry, beside this module and of its own kind (`keeper.ts` from the sources, `keeper.js`
  * from the built package, which ships no `.ts`), run by this process's own Node, detached (`keep`).
  */
@@ -61,6 +68,8 @@ export interface Spawned {
   once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   /** Lets the entry exit without waiting for it. */
   unref(): unknown;
+  /** Sends it `signal`. */
+  kill(signal: NodeJS.Signals): unknown;
 }
 
 /** A stream the entry writes to: standard output or error. */
@@ -162,6 +171,8 @@ function closedPipe(error: unknown): boolean {
  */
 export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onStart: () => void, name: () => string): RunIo {
   const signalled = (signal: NodeJS.Signals): number => 128 + proc.signalNumber(signal);
+  /** The command while it runs, which `PASSED_ON` signals reach; none before its start or after its end. */
+  let running: Spawned | undefined;
   return {
     env,
     racePauseMs,
@@ -193,13 +204,16 @@ export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onSt
         return { pid: undefined, ended: Promise.resolve(refused.code) };
       }
       onStart();
+      running = child;
       const ended = new Promise<number>((done) => {
         child.once("error", (error) => {
+          running = undefined;
           const refused = startRefusal(tool, command, error);
           proc.stderr.write(`${refused.line}\n`);
           done(refused.code);
         });
         child.once("exit", (code, signal) => {
+          running = undefined;
           done(signal === null ? (code ?? 1) : signalled(signal));
         });
       });
@@ -208,6 +222,9 @@ export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onSt
     onSignal: (handler) => {
       for (const signal of SIGNALS) {
         proc.on(signal, () => {
+          if (PASSED_ON.includes(signal)) {
+            running?.kill(signal);
+          }
           handler(signalled(signal));
         });
       }
