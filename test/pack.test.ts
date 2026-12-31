@@ -216,6 +216,88 @@ describe("the links of the shipped Markdown files", () => {
     ]);
   });
 
+  it("read a fence as a page does: three or more backticks or tildes at a line's start, closed by the same character at least as long with nothing after it", () => {
+    const hidden = "[z](docs/c.md)";
+    const refused = ["README.md:3: links docs/c.md, which the package does not ship"];
+    expect([
+      // No fence; then opened and closed: the link after the close is read.
+      problems(["x", "y", hidden]),
+      problems(["```", "```", hidden]),
+      problems(["```", "````", hidden]),
+      problems(["~~~", "~~~ ", hidden]),
+      // Not closed: by a shorter run, the other character, or a run with words after it.
+      problems(["````", "```", hidden]),
+      problems(["```", "~~~", hidden]),
+      problems(["```", "``` x", hidden]),
+      // Opened: tildes whose words hold a backtick, which backticks' words may not.
+      problems(["~~~ a`b", hidden]),
+      // Not opened: a run past a line's start, two tildes, one backtick.
+      problems(["a ~~~", "x", hidden]),
+      problems(["~~strike~~", "x", hidden]),
+      problems(["` lone", "x", hidden]),
+    ]).toStrictEqual([refused, refused, refused, refused, [], [], [], [], refused, refused, refused]);
+  });
+
+  it("read a code span as a page does: any run of backticks closed by a run as long, across a line but never a blank line", () => {
+    const refused = (line: number): readonly string[] => [`README.md:${String(line)}: links docs/c.md, which the package does not ship`];
+    expect([
+      problems(["``[z](docs/c.md)``"]),
+      problems(["`a", "[z](docs/c.md)", "b`"]),
+      problems(["`a", "", "[z](docs/c.md) b`"]),
+      problems(["`a", "  ", "[z](docs/c.md) b`"]),
+      problems(["`a", "\t", "[z](docs/c.md) b`"]),
+    ]).toStrictEqual([[], [], refused(3), refused(3), refused(3)]);
+  });
+
+  it("read a target up to its balanced closing parenthesis or the text's end, and a bare URL without an unbalanced parenthesis or a final mark", () => {
+    expect([
+      problems(["[a](docs(1).md) [b](docs((2)).md)x"]),
+      problems(["[c](docs/c.md"]),
+      problems([`${REPO}/blob/main/a(b) and ${REPO}/blob/main/c)d, (${REPO}/blob/main/e)`]),
+      problems(["http://github.com/owner/tool/blob/main/x"]),
+    ]).toStrictEqual([
+      ["README.md:1: links docs(1).md, which the package does not ship", "README.md:1: links docs((2)).md, which the package does not ship"],
+      ["README.md:1: links docs/c.md, which the package does not ship"],
+      [at(1, "main", `${REPO}/blob/main/a(b)`), at(1, "main", `${REPO}/blob/main/c)d`), at(1, "main", `${REPO}/blob/main/e`)],
+      [at(1, "main", "http://github.com/owner/tool/blob/main/x")],
+    ]);
+  });
+
+  it("read the revision a page names after refs/heads/ or refs/tags/ only, and the repository's pages that show no files as passing", () => {
+    expect([
+      problems([`[a](${REPO}/blob/v1.2.3/tags/x) [b](${REPO}/blob/v1.2.3/heads/x) [c](${REPO}/blob/refs/v1.2.3)`]),
+      problems([`[d](${REPO}/actions) [e](${REPO}/discussions) [f](${REPO}/pull/1) [g](${REPO}/pulls) [h](${REPO}/security) [i](${REPO}/tags) [j](${REPO}/wiki)`]),
+    ]).toStrictEqual([[at(1, "refs", `${REPO}/blob/refs/v1.2.3`)], []]);
+  });
+
+  it("read as outside the repository another name, another host, and a name or host that holds the repository's only past its start or end", () => {
+    expect(
+      problems([
+        "[a](https://github.com/owner/tooling/blob/main/x) [b](https://github.com/owner/to.gitol/blob/main/x)",
+        "[c](https://github.www.com/owner/tool/blob/main/x) [d](README.md#a:b)",
+      ]),
+    ).toStrictEqual([]);
+  });
+
+  it("read a raw link as the repository's only for a repository on GitHub, and one with no owner or name as its own root", () => {
+    expect([
+      linkProblems("README.md", "[a](https://raw.githubusercontent.com/owner/tool/main/x)", SHIPPED, "https://example.org/owner/tool", "1.2.3"),
+      linkProblems("README.md", "[a](https://raw.githubusercontent.com/)", SHIPPED, "https://github.com", "1.2.3"),
+    ]).toStrictEqual([[], ["README.md:1: links the repository at no revision, not at the tag 'v1.2.3': https://raw.githubusercontent.com/"]]);
+  });
+
+  it("count lines across every line break a file may hold, and show a definition as its whole line, trimmed, the last one included", () => {
+    expect([
+      linkProblems("README.md", "a\r\nb\r[z](docs/c.md)\n  [y]: x\n[w]: v", SHIPPED, REPO, "1.2.3"),
+    ]).toStrictEqual([
+      [
+        "README.md:3: links docs/c.md, which the package does not ship",
+        unread(4, "a reference or footnote definition", "[y]: x"),
+        unread(5, "a reference or footnote definition", "[w]: v"),
+      ],
+    ]);
+  });
+
   it("hold in the README and the changelog the package ships, against its files and its version's tag", () => {
     const sources = filesUnder(fileURLToPath(new URL("../src", import.meta.url)));
     const shipped = expectedFiles(sources);
@@ -235,6 +317,13 @@ describe("filesUnder", () => {
     mkdirSync(join(dir, "empty"));
     symlinkSync("a.txt", join(dir, "link"));
     expect(filesUnder(dir)).toStrictEqual(["a.txt", "dist/cli/bin.js", "link"]);
+  });
+
+  it("lists them sorted by path whatever order a directory lists them in: a directory's files before or after a file its name opens", () => {
+    // Each pair sorts the other way from how a walk meets it in name order: `a/x` after `a.txt`, `b/x` before `b0`, so
+    // that a walk in name order or its reverse leaves one pair out of order unless the result is sorted.
+    const dir = treeWith(["a/x", "a.txt", "b/x", "b0", "c/x", "c.txt", "d/x", "d0"]);
+    expect(filesUnder(dir)).toStrictEqual(["a.txt", "a/x", "b/x", "b0", "c.txt", "c/x", "d/x", "d0"]);
   });
 });
 
