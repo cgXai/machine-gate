@@ -11,7 +11,10 @@ then run every check with `pnpm check` (types, lint, tests at 100% coverage) and
 `mutants-equivalent.txt`, a mutant that timed out counted apart. It runs two workers (`concurrency` in
 `stryker.config.json`): the TypeScript checker adds about 550 MB per worker, so six can exhaust a machine's memory
 (measured at two workers on 2026-12-25: 37 min and a peak of 2.5 GB for the whole run; the slowdown against a run
-without the checker at equal workers is not measured). Each development dependency, and why it is there:
+without the checker at equal workers is not measured). The settings of both tools (`stryker.config.json`,
+`vitest.config.ts`) and the package's scripts are held whole by `test/configs.test.ts`, and the sources the coverage
+measures are the ones Stryker mutates (`test/disables.test.ts`), so a change of a setting edits its law in the same
+change. Each development dependency, and why it is there:
 
 - `typescript`: the types, checked by `pnpm typecheck` and built by `pnpm build`;
 - `@types/node`: Node's types, at the floor `engines` names;

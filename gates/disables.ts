@@ -140,14 +140,19 @@ export function problemsOf(found: readonly Disable[], equivalent: readonly Entry
 }
 
 /**
- * What is wrong between the coverage's excluded files, Stryker's negated globs and the whole files the bypasses
- * review (`*`): each file excluded from one and not the other, each excluded file no bypass reviews, and each review
- * of a file nothing excludes; empty when all agree.
+ * What is wrong between the scope of the coverage and that of the mutants, and the whole files the bypasses review
+ * (`*`): each glob the coverage includes that Stryker's positive globs do not mutate, and the converse, compared as
+ * written; each file excluded from one and not the other (the coverage's excluded files against Stryker's negated
+ * globs); each excluded file no bypass reviews; and each review of a file nothing excludes; one line each, in that
+ * order, empty when all agree. So no source can be measured and not mutated, or mutated and not measured.
  */
-export function scopeProblems(coverageExclude: readonly string[], strykerMutate: readonly string[], bypasses: readonly Entry[]): readonly string[] {
+export function scopeProblems(coverageInclude: readonly string[], coverageExclude: readonly string[], strykerMutate: readonly string[], bypasses: readonly Entry[]): readonly string[] {
   const reviewed = bypasses.filter((one) => one.mutators === "*").map((one) => one.file);
+  const mutated = strykerMutate.filter((glob) => !glob.startsWith("!"));
   const unmutated = strykerMutate.filter((glob) => glob.startsWith("!")).map((glob) => glob.slice(1));
   return [
+    ...coverageInclude.filter((glob) => !mutated.includes(glob)).map((glob) => `${glob}: measured but not mutated`),
+    ...mutated.filter((glob) => !coverageInclude.includes(glob)).map((glob) => `${glob}: mutated but not measured`),
     ...coverageExclude.filter((file) => !unmutated.includes(file)).map((file) => `${file}: excluded from the coverage but mutated`),
     ...unmutated.filter((file) => !coverageExclude.includes(file)).map((file) => `${file}: excluded from the mutants but measured`),
     ...coverageExclude.filter((file) => !reviewed.includes(file)).map((file) => `${file}: excluded with no reviewed bypass`),
