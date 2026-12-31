@@ -126,11 +126,18 @@ describe("ps", () => {
     const child = spawn("sleep", ["30"]);
     const ended = new Promise((done) => child.once("exit", done));
     const pid = child.pid ?? 0;
-    /** The readings until one shows `stopped` as wanted, at most 2000: a signal lands within a few readings. */
+    /**
+     * The readings until one shows `stopped` as wanted, at most 2000: a signal lands within a few readings. A reading
+     * that is not this child's (none, unread, or a start time not of `ps`'s `lstart` form) ends them at once with 0, so
+     * that a listing gone wrong fails the test at its first reading, never after 2000 slow ones.
+     */
     const until = (wanted: boolean): number => {
       for (let tries = 1; tries <= 2000; tries += 1) {
         const seen = identify(pid, READ_TIMEOUT_MS);
-        if (seen.kind === "found" && (seen.stopped === true) === wanted) {
+        if (seen.kind !== "found" || !/^[A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d{1,2}:\d{2}:\d{2} \d{4}$/u.test(seen.child.started)) {
+          return 0;
+        }
+        if ((seen.stopped === true) === wanted) {
           return tries;
         }
       }

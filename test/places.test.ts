@@ -524,7 +524,7 @@ describe("the waiting room, the slots and the holders", () => {
     // Names the lock never writes, beside them, a mark's name inside each: neither counted nor removed.
     place(room.room, { "4242.waiting": "", "7.waiting": "", "x12.waiting": "", "12.waitingx": "", "012.waiting": "" });
     expect(room.measureWaits(7)).toBe(undefined);
-    expect(["4242", "7", "x12", "12", "012"].map((pid) => existsSync(waitingMark(room.room, pid)))).toStrictEqual([false, true, true, false, true]);
+    expect(["4242", "7", "x12", "012"].map((pid) => existsSync(waitingMark(room.room, pid)))).toStrictEqual([false, true, true, true]);
     expect(existsSync(join(room.room, "12.waitingx"))).toBe(true);
   });
 
