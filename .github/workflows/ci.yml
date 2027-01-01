@@ -1,8 +1,8 @@
 # The checks of every push and pull request: types, lint, tests at 100% coverage, the build, and the packed package,
 # which must hold exactly its files (gates/pack.ts: nothing missing, nothing more), run as a user installs it (its built
-# entry, through its launcher, which fails if a file it loads is not packed), on macOS, the one system machine-gate
-# runs on today (on any other its entry refuses to start; a Linux job comes with the Linux readers); and the mutation
-# tests on macOS, which report the mutants left alive without failing for 0.1.0-alpha.1 alone, and fail when
+# entry, through its launcher, which fails if a file it loads is not packed), on macOS, the one system machine-gate runs
+# on today (on any other its entry refuses to start; a Linux job comes with the Linux readers); and the mutation tests
+# on macOS, which report the mutants left alive without failing for 0.1.0-alpha.1 and 0.1.0-alpha.2 alone, and fail when
 # mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any
 # surviving mutant.
 name: ci
@@ -24,7 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        # The floor package.json's engines names, and the current LTS: every Node between is promised, these two run.
+        # The floor package.json's engines names, and the current LTS: every Node between is promised but 23.0 to 23.5,
+        # which strip no types by default (23.6.0 is the first: https://nodejs.org/en/blog/release/v23.6.0); these two run.
         node: [22.18.0, 26.15.1]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20

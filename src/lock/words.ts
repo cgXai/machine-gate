@@ -34,6 +34,15 @@ export function usageError(tool: string, reason: string, script: string): string
 }
 
 /**
+ * The one form of a refusal the machine or its files cause (a store, a lock's directory, a place, the waiting room, a
+ * disturbers file naming the lock's own process) under the settings' name `tool`: what is wrong, and no hint, since
+ * the usage `--help` prints says nothing of them and no command a hint could name is safe for each.
+ */
+export function refusalLine(tool: string, reason: string): string {
+  return `error: ${tool}: ${reason}`;
+}
+
+/**
  * A command line as a hint shows it: each word one shell word (`shellWord`), the line escaped and cut at `WORD_SHOWN`,
  * so that the hint runs as written unless a word holds a control character or the line is longer than that.
  */
@@ -54,4 +63,19 @@ export function rerunShown(words: readonly string[], script: string): string {
 /** A word the user gave (an option, a class), as an error quotes it: escaped and cut at 40 characters. */
 export function wordShown(word: string): string {
   return escaped(word, 40);
+}
+
+/** A code span of Markdown: what a page shows as typed, entities included. */
+const CODE_SPAN = /(`[^`]*`)/u;
+
+/**
+ * `text` as Markdown prose shows it: `&`, `<` and `>` written as entities outside code spans, so that a page renders
+ * `<name>` rather than dropping it as a tag; a code span is left as written, since a page shows entities in it as
+ * typed. The README's blocks written from the code go through it.
+ */
+export function markdownProse(text: string): string {
+  return text
+    .split(CODE_SPAN)
+    .map((part, at) => (at % 2 === 1 ? part : part.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")))
+    .join("");
 }

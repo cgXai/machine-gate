@@ -2,16 +2,16 @@
  * The lock's run: one process per command, which waits until the machine has room for the command's class, takes its
  * place, starts the command, keeps the place while it runs and gives it back when it ends. A place is a directory
  * made atomically (`places.ts`), the machine's readings come from its own tools (`readings.ts`), and:
- * - a queue: waiting runs take their turn by priority and ageing (`admission.ts`'s `ordered`), heavy runs for the lock
- *   and light runs, by arrival alone, for the slots, instead of whoever polls first; a ticket whose waiter is gone is
+ * - a queue: waiting runs take their turn by priority and ageing (`admission.ts`'s `ordered`), each charged by its
+ *   own settings on its ticket, heavy runs for the lock and light runs, by arrival unless urgent, for the slots, instead of whoever polls first; a ticket whose waiter is gone is
  *   removed by the next run that reads the queue;
  * - the child's identity in its place (`child`), so that a place whose supervisor crashed stays held while its child
  *   lives (the orphan rule), said in the log;
  * - the log: each start (with the most runs queued ahead of it and the last count), end, and orphan, and each wait
  *   once per change of its kind (`WaitKind`) or of the machine's bound it is outside of (`outside`, whatever kind
  *   won), with that poll's readings and bounds, one JSON line each, with its host;
- * - a campaign's reservation, `--reserve <pid> --for <duration>` (`reservation.ts`), which holds every run but the
- *   campaign's own while its process lives, until its end;
+ * - a campaign's reservation, `--reserve <pid> --for <duration>` (`reservation.ts`), which holds every new light and
+ *   heavy run, the campaign's own included, while its process lives, until its end; measures still run;
  * - the measure guard (`disturbers.ts`): a measure waits while a disturber runs (a process the disturbers file names
  *   exactly, the `DISTURBERS_FILE` variable's, else the settings', plus the calm process when the `CALM_PROCESS`
  *   variable or the settings name one), and one that starts during its run invalidates it, as does one admitted idle
@@ -49,21 +49,22 @@ import { escaped, wordsOf } from "../escaped.ts";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { ordered, type Policy, type RunClass, type Ticket } from "./admission.ts";
+import { chargeOf, countAhead, type Policy, type RunClass, type Ticket } from "./admission.ts";
 import { livesBy, type Child, type Reading } from "./child.ts";
-import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, type Places } from "./places.ts";
+import { absent, fileText, lockParentProblem, made, ownDirectoryProblem, places, remove, waitingMark, type Places } from "./places.ts";
 import { heartbeat, holdReader, isUnder, prioritiesReader } from "./policy-files.ts";
-import { reserve, reserveForm, type ReserveIo } from "./reservation.ts";
+import { parseReserve, reserve, reserveForm, type ReserveIo } from "./reservation.ts";
 import { type Ceiling, ceilingGiven, ceilingReader, ceilingWell, DISK_QUERY, diskFloorReader, diskShown, floorReader, freeDiskKiB, freeMemory, GIVEN_SHOWN, lightSlotsReader, load, LOAD_QUERY, type MachineBounds, NO_CEILING, MEMORY_QUERY, outside, PATH_SHOWN, type Reader, type Setting } from "./readings.ts";
-import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, variable as prefixed, type Settings, type Variable } from "./settings.ts";
+import { defaults, KEYS, loadSettings, millisecondsOf, namesOf, POLL_LEAST_MS, POLL_MOST_S, pollSeconds, SETTINGS_VARIABLE, USER_SETTINGS, variable as prefixed, type Settings, type Variable } from "./settings.ts";
 import { directoryState, type Edit, type Snapshot, type State } from "./state.ts";
 import { idleShare, MACOS_BUNDLE, percentOf, shareOf, type Idleness } from "./idle-app.ts";
 import { active, factsOf, modeCommand, readMode } from "./mode.ts";
 import { readOf, readValue, type Answer, type Read } from "./query.ts";
 import { hundredthsShown } from "./quantities.ts";
-import { disturbedLine, disturbersOf, firstStarted, ownDisturber, wrongWith, INVALIDATED_EXIT, invalidatedLine, PS_QUERY, running, seen, SHARES_QUERY, turnedBusy, type Invalidated, type Process, type Sighting } from "./disturbers.ts";
+import { disturbedLine, disturbersOf, firstStarted, ownDisturber, wrongWith, invalidatedLine, PS_QUERY, running, seen, SHARES_QUERY, turnedBusy, type Invalidated, type Process, type Sighting } from "./disturbers.ts";
+import { INVALIDATED_EXIT } from "./exits.ts";
 import { wakeOf, type Wake } from "./sleep.ts";
-import { commandShown, rerunShown, scriptShown, usageError, wordShown } from "./words.ts";
+import { commandShown, refusalLine, rerunShown, scriptShown, usageError, wordShown } from "./words.ts";
 
 /**
  * What a command run for a reading gave: its status and output, or why it gave none, outliving `timeoutMs` when one is
@@ -87,6 +88,8 @@ export interface RunIo {
   readonly pid: number;
   /** The platform the run is on, as Node names it (`darwin` for macOS): the lock runs on macOS only. */
   readonly platform: string;
+  /** The package's version, as its manifest holds it, which `--version` prints; read only then. */
+  readonly version: () => string;
   /** This machine's name. */
   readonly host: string;
   /** The working directory. */
@@ -150,10 +153,10 @@ function holdWhy(file: string, cwd: string, read: { readonly prefixes: readonly 
 
 /**
  * The key of the waiting line: the reason it prints, by its kind and its words (a disturber's name, the light slots'
- * count, the store's trouble), the queue's by its kind alone; none for a wait within the machine's bounds or on the
- * places held, which print only the readings. The line is said again exactly when this key changes, so that a reason
- * never stays on stderr once it has changed or gone, while a move between the machine's bounds, whose readings are a
- * dated snapshot and no claim of cause, is not said again, nor a queue's position as it counts down.
+ * count, the store's trouble, the bound of the machine that holds the run and, when its reading is unread, why), the
+ * queue's by its kind alone; `/` for none. The line is said again exactly when this key changes, so that a reason never
+ * stays on stderr once it has changed or gone, a move from one bound of the machine to another included, while a
+ * queue's position as it counts down is not said again, nor the readings, a dated snapshot.
  */
 export function saidKey(wait: { readonly kind: WaitKind; readonly why: string } | undefined): string {
   return `${wait?.kind ?? ""}/${wait === undefined || wait.kind === "queue" ? "" : wait.why}`;
@@ -347,9 +350,12 @@ const NO_SWEEP: Sweeper = {
 
 /**
  * A threshold's reading at each poll, given its settings' value: the value its file `file` holds, read by the reader
- * `make` gives for it, else that value; that value alone when no file overrides it. A file that cannot be read
- * (`fileText`) gives that value too, said once under the settings' name `tool` while its cause stays the same, so that
- * a bound is never loosened in silence.
+ * `make` gives for it, else that value; that value alone when no file overrides it. Each of the file's states is said
+ * under the settings' name `tool`, so that a bound is never loosened in silence: a file that cannot be read
+ * (`fileText`) gives that value and puts it in force, said once while its cause stays the same; an absent one gives it
+ * too, said once when the file gave the value in force before; an empty one keeps the value in force, the file's last
+ * value or that one; a text that is no value gives that value, said once each time it comes (the reader's own cases,
+ * `readings.ts`).
  */
 function overridden<T>(tool: string, file: string | undefined, make: (path: string) => Reader<T>): (fallback: T) => Setting<T> {
   // Stryker disable next-line ConditionalExpression,BlockStatement: with no file, a reader of no path reads no text, as of an absent file, and gives the fallback alike; equivalent.
@@ -363,6 +369,9 @@ function overridden<T>(tool: string, file: string | undefined, make: (path: stri
     if (text.kind === "refused") {
       const fresh = text.why !== refused;
       refused = text.why;
+      // The settings' value is in force from here: the reader reads the file as absent, so that an empty file next
+      // keeps that value and a removal says nothing more; its own line is dropped, since this one says it.
+      read(undefined, fallback);
       return { value: fallback, said: fresh ? `${tool}: ${escaped(file, PATH_SHOWN)} cannot be read (${escaped(text.why, GIVEN_SHOWN)}): the settings' value applies` : undefined };
     }
     refused = undefined;
@@ -387,10 +396,12 @@ export function startRefusal(tool: string, command: string, error: Readonly<{ me
 }
 
 /**
- * The usage `--help` prints, run as `script`, the class variable `classVariable`: each form of the command line, those
- * the hooks add among them, then what a run does.
+ * The usage `--help` prints, run as `script`, the class variable `classVariable`, under the settings file
+ * `settingsFile` the entry passes, if any: each form of the command line, those the hooks add among them, what a run
+ * does, where its settings are read (as `loadSettings` reads them, from its own names), its exit codes and where the
+ * rest is.
  */
-function usageOf(script: string, classVariable: string, hooks: Hooks): string {
+function usageOf(script: string, classVariable: string, hooks: Hooks, settingsFile: string | undefined): string {
   const pad = " ".repeat("usage: ".length);
   return [
     `usage: ${script} [--light | --heavy | --measure] [--gpu] [--] <command> [<argument>...]`,
@@ -398,19 +409,31 @@ function usageOf(script: string, classVariable: string, hooks: Hooks): string {
     `${pad}${script} --reserve <pid> --for <duration>`,
     `${pad}${script} --mode show | --mode set <mode> | --mode clear`,
     ...(hooks.keep === undefined ? [] : [`${pad}${script} --keep ...   (see: ${script} --keep --help)`]),
-    `${pad}${script} --help`,
+    `${pad}${script} --help | -h`,
+    `${pad}${script} --version`,
     `Runs <command> once the machine has room for its class, heavy unless a class flag or ${classVariable} says`,
-    "otherwise, and exits with its code. A command that opens with -- comes after a literal --.",
+    "otherwise, and exits with its code. A command that opens with a dash comes after a literal --.",
+    ...(settingsFile === undefined
+      ? [`Settings: the file ${SETTINGS_VARIABLE} names, else $XDG_CONFIG_HOME/${USER_SETTINGS} when`, `XDG_CONFIG_HOME is absolute, else ~/.config/${USER_SETTINGS}, the defaults while that file is missing.`]
+      : [`Settings: the file ${SETTINGS_VARIABLE} names, else ${escaped(settingsFile, PATH_SHOWN)}.`]),
+    "Exit codes: the command's own once it ran; 0 for --help, --version, --mode and --reserve done; 2 when the",
+    `command was not run (a usage error or a refusal); ${String(INVALIDATED_EXIT)} for a measure a disturber invalidated; 126 or 127 when`,
+    `the command cannot be executed or is not found; 128 + n for the signal n while it waited; 1 when ${KEYS.name.fallback}`,
+    "itself failed. Every setting, class and limit: README.md, which the package holds beside this program.",
     "",
   ].join("\n");
 }
 
 /**
- * How long a ticket waits before it goes first, in ms: 3 hours. Our choice, because a run of low priority must start
- * within a working day however many runs of higher priority keep arriving, and three hours leaves the priorities
- * their order for every shorter wait.
+ * How long a ticket waits before it goes first within its class, in ms: 3 hours. Our choice, because a run of low
+ * priority must start within a working day however many runs of higher priority keep arriving, and three hours leaves
+ * the priorities their order for every shorter wait. It orders a class's queue alone: a waiting measure, a live
+ * reservation (made again at its end or not) and the GPU slot's holder still hold an aged run back, without bound.
  */
 export const AGEING_MS = 3 * 3_600_000;
+
+/** The priority of a run its priorities do not charge, and of a ticket that carries none. */
+const LOWEST = 0;
 
 /** How long a holder of the store's mutex may block it, in ms. */
 export const MUTEX_MS = 10_000;
@@ -643,9 +666,9 @@ export function parse(
       // The end of the flags: what follows is the command, whatever it opens with.
       at += 1;
       break;
-    } else if (word === "--help") {
-      // Among other words: the usage takes none.
-      return { error: usageError(tool, `--help takes no other word`, script) };
+    } else if (word === "--help" || word === "-h" || word === "--version") {
+      // Among other words: the usage and the version take none.
+      return { error: usageError(tool, `${word} takes no other word`, script) };
     } else if (word?.startsWith("-") === true) {
       // A single dash too (`-h`): never taken for the command, which `--` lets open with one.
       return { error: unknownOption(tool, word, script) };
@@ -817,21 +840,38 @@ function alarm(): { readonly wake: Wake; readonly ring: () => void } {
 /**
  * Runs `args` (the script's name, then its arguments), with the policy `hooks` give, under the settings
  * file `settingsFile` names, the entry's (`loadSettings`: the variable `SETTINGS_VARIABLE` first); its exit code.
- * @throws {Error} when this process's own start time cannot be read, and what the file system throws setting up or
- * leaving the store and the places (an entry turns either into one line and exit 2, or 1 once the command ran).
+ * `--version` alone prints the package's version (`RunIo.version`), escaped, before any setting is read, so that it
+ * answers whatever the settings hold, or says in one line that it cannot read it, exit 1; `-h` is `--help`.
+ * @throws {Error} what the file system throws setting up or leaving the store and the places (an entry turns it into
+ * one line and exit 2, or 1 once the command ran).
  */
 export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INERT_HOOKS, settingsFile?: string): Promise<number> {
-  const [entry = KEYS.name.fallback, ...rest] = args;
+  const [entry = KEYS.name.fallback, ...words] = args;
   // Every hint names the entry as one shell word, escaped (`scriptShown`); the keep hook takes it as it was run.
   const script = scriptShown(entry);
+  if (words.length === 1 && words[0] === "--version") {
+    // The manifest's text, escaped and bounded as any text the tool did not write; a manifest it cannot read is work
+    // that failed, said under the package's own name, since no setting is read for it.
+    let version: string;
+    try {
+      version = io.version();
+    } catch (error: unknown) {
+      io.err(`error: ${KEYS.name.fallback}: cannot read its version: ${escaped(wordsOf(error), 300)}\n`);
+      return 1;
+    }
+    io.out(`${escaped(version, 80)}\n`);
+    return 0;
+  }
+  // `-h` alone is `--help`; among other words the parser refuses it under its own name.
+  const rest = words.length === 1 && words[0] === "-h" ? ["--help"] : words;
   /**
    * Refuses the run with `line` under the settings `under`, exit 2; `--help` alone still prints the usage, so that the
-   * hint every refusal gives answers whatever is refused.
+   * hint every usage error gives answers whatever else is refused.
    */
   const refused = (line: string, under: Settings): number => {
     io.err(`${line}\n`);
     if (rest.length === 1 && rest[0] === "--help") {
-      io.out(usageOf(script, prefixed(under, "CLASS"), hooks));
+      io.out(usageOf(script, prefixed(under, "CLASS"), hooks, settingsFile));
     }
     return 2;
   };
@@ -850,10 +890,17 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     return refused(usage, settings);
   }
   if (rest[0] === "--reserve") {
+    // Its words first: a usage error is the caller's to fix, so it is said with its hint before the machine's state is
+    // read, whatever the lock's directory is.
+    const request = parseReserve(settings.name, script, rest);
+    if (request.kind === "refused") {
+      io.err(`${request.error}\n`);
+      return 2;
+    }
     const reserving = settingsOf(io.env, settings);
     const reservingProblem = lockParentProblem(reserving.lock, io.uid, hooks.sharedParents);
     if (reservingProblem !== undefined) {
-      io.err(`${usageError(settings.name, `the lock ${escaped(reserving.lock, 300)} cannot be kept there: ${reservingProblem}; no reservation made`, script)}\n`);
+      io.err(`${refusalLine(settings.name, `the lock ${escaped(reserving.lock, 300)} cannot be kept there: ${reservingProblem}; no reservation made`)}\n`);
       return 2;
     }
     return reserve(settings.name, script, rest, reserving.lock, io.pid, reserving.pollMs, { now: io.now, identify: (pid) => io.identify(pid, reserving.readTimeoutMs), keep: (keeper) => { io.keep({ ...keeper, readTimeoutMs: reserving.readTimeoutMs }); }, err: io.err, uid: io.uid });
@@ -866,7 +913,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       io.err(`${usageError(settings.name, `--help takes no other word`, script)}\n`);
       return 2;
     }
-    io.out(usageOf(script, prefixed(settings, "CLASS"), hooks));
+    io.out(usageOf(script, prefixed(settings, "CLASS"), hooks, settingsFile));
     return 0;
   }
   if (rest[0] === "--keep" && hooks.keep !== undefined) {
@@ -901,7 +948,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   // measure for ever on itself. Processes that cannot be seen are said by the loop, which waits on them.
   const own = disturbers.length === 0 ? undefined : ownDisturber(seen(io.query(...PS_QUERY, readTimeoutMs), io.pid), io.pid, disturbers);
   if (own !== undefined) {
-    io.err(`${usageError(settings.name, `a disturber is named as this lock's own process ('${escaped(own, 80)}'), which every run of the lock carries, so a measure would wait on itself for ever; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `a disturber is named as this lock's own process ('${escaped(own, 80)}'), which every run of the lock carries, so a measure would wait on itself for ever; the command was not run`)}\n`);
     return 2;
   }
   // The default lock lies in the store's directory, made first; any other lock's directory must exist already.
@@ -910,14 +957,14 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   }
   const parentProblem = lockParentProblem(lock, io.uid, hooks.sharedParents);
   if (parentProblem !== undefined) {
-    io.err(`${usageError(settings.name, `the lock ${escaped(lock, 300)} cannot be kept there: ${parentProblem}; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `the lock ${escaped(lock, 300)} cannot be kept there: ${parentProblem}; the command was not run`)}\n`);
     return 2;
   }
   // For this user alone: the store holds every run's command line and checkout.
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const storeProblem = ownDirectoryProblem(stateDir, io.uid);
   if (storeProblem !== undefined) {
-    io.err(`${usageError(settings.name, `the store ${escaped(stateDir, 300)} cannot be used: ${escaped(storeProblem, 400)}; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `the store ${escaped(stateDir, 300)} cannot be used: ${escaped(storeProblem, 400)}; the command was not run`)}\n`);
     return 2;
   }
   // Made again, its directories with it, when a poll finds it gone (once: `remade`).
@@ -957,9 +1004,15 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       }
     }
   };
+  // A run names its place by its pid and start time, so that a pid reused after a crash never passes for it: without
+  // /bin/ps it cannot, and is refused before it holds any place or ticket. The cause is the environment, not the
+  // command line, so the line gives no usage hint.
   const reading = io.identify(io.pid, readTimeoutMs);
   if (reading.kind !== "found") {
-    throw new Error(`cannot read this process's start time (pid ${String(io.pid)})${reading.kind === "unread" ? `: ${reading.why}` : ""}`);
+    const pid = String(io.pid);
+    const cause = reading.kind === "unread" ? `/bin/ps cannot read this run's start time (pid ${pid}): ${escaped(reading.why, 300)}` : `/bin/ps lists no process of this run's pid (${pid}), so its start time cannot be read`;
+    io.err(`error: ${settings.name}: ${cause}; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run\n`);
+    return 2;
   }
   const me = reading.child;
   const at = places(lock, {
@@ -968,6 +1021,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     now: io.now,
     alive: io.alive,
     lives: (child) => livesBy(io.identify(child.pid, readTimeoutMs), child),
+    seen: (child) => {
+      const found = io.identify(child.pid, readTimeoutMs);
+      if (!livesBy(found, child)) {
+        return "gone";
+      }
+      return found.kind === "found" && found.stopped === true ? "stopped" : "lives";
+    },
     pause: () => io.pause(io.racePauseMs),
     orphaned: (place, child) => {
       log({ event: "orphaned child of a crashed supervisor", place, child: child.pid });
@@ -1037,6 +1097,8 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
   /** Whether the hold list held this run out of the queue at the last poll, so that each turn is logged once. */
   let wasHeldOut = false;
   const roomEntry = join(at.room, String(io.pid));
+  /** The mark beside it while this measure waits, so that it is passed over while it is stopped (`waitingMark`). */
+  const roomMark = waitingMark(at.room, io.pid);
   /**
    * The disturbers a measure was admitted beside, at its last check, by pid and name: the start the guard compares
    * with.
@@ -1142,7 +1204,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
    * the store is busy. Its own ticket is written again at every poll (the same file, so a no-op after the
    * first), so that no flag can forget it.
    */
-  const rank = (): number | undefined => {
+  const rank = (ready: boolean): number | undefined => {
     // Judged before the store's mutex is taken: judging a place may log an orphan, which changes the store, and a
     // change inside a change would be dropped.
     const gpuHeld = existsSync(at.gpu) && !at.stale(at.gpu);
@@ -1151,15 +1213,29 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     // ticket written again meanwhile is kept. A waiter that cannot be read is kept: a ticket is released only on a
     // reading that shows it gone.
     const gone = new Map<string, Ticket["waiter"]>();
+    // A waiter found stopped (by a signal or job control) is passed over until it runs again, its ticket kept: a reading
+    // that cannot tell, unread or of a state it does not know, counts it, so that order is all a stop can change.
+    const stopped = new Set<string>();
     for (const queued of store.queued()) {
-      if (queued.id !== ticket.id && !livesBy(io.identify(queued.waiter.pid, readTimeoutMs), queued.waiter)) {
+      if (queued.id === ticket.id) {
+        continue;
+      }
+      const waiter = io.identify(queued.waiter.pid, readTimeoutMs);
+      if (!livesBy(waiter, queued.waiter)) {
         gone.set(queued.id, queued.waiter);
+      } else if (waiter.kind === "found" && waiter.stopped === true) {
+        stopped.add(queued.id);
       }
     }
     return store.change((snapshot, edit) => {
-      edit.enqueue(ticket);
-      enqueued = true;
       const loaded = prioritiesNow();
+      // Charged by this run's own priorities as they read at this poll, and written so: every other run reads this
+      // charge from the ticket, never from its own file, so that all of them order the queue alike (`admission.ts`). A
+      // prefix added after the ticket was written raises it at the next poll.
+      // Not ready while outside its own bounds, so that it holds no run back that is inside its own.
+      const written: Ticket = { ...ticket, priority: chargeOf(loaded.charge(ticket.session)?.priority, runClass, LOWEST, settings.urgentFloor), ...(ready ? {} : { ready: false as const }) };
+      edit.enqueue(written);
+      enqueued = true;
       if (loaded.said !== saidPriorities) {
         saidPriorities = loaded.said;
         if (loaded.said !== undefined) {
@@ -1188,21 +1264,11 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         }
         return !released;
       });
-      // Each ticket charged now, by the priorities as they read at this poll: a prefix added after a ticket was
-      // written raises it at the next poll. A ticket written charged, before tickets were
-      // written as asked, is its own prefix, and so keeps its entry.
-      const chargedNow = new Map<string, number>();
-      for (const queued of [...live, ticket]) {
-        const found = loaded.charge(queued.session);
-        if (found !== undefined) {
-          chargedNow.set(queued.session, found.priority);
-        }
-      }
-      const policy: Policy = { priorities: chargedNow, lowest: 0, ageingMs: AGEING_MS, ...(settings.urgentFloor === undefined ? {} : { urgent: settings.urgentFloor }) };
+      const policy: Policy = { lowest: LOWEST, ageingMs: AGEING_MS };
       // A GPU ticket cannot go while another run holds the GPU slot: it holds no run back meanwhile,
       // where a GPU run that finds the place held waits holding nothing. Its limit: GPU tickets are ranked within their
       // class only, so a heavy GPU ticket may wait while light GPU runs take the GPU in turn.
-      return live.filter((queued) => queued.runClass === runClass && !(queued.gpu === true && gpuHeld) && ordered([queued, ticket], policy, io.now())[0] === queued).length;
+      return countAhead(live, written, policy, io.now(), gpuHeld, stopped);
     });
   };
 
@@ -1235,7 +1301,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
    * command not run and the path left as it is, so that a lock path set on a directory of the user's never empties it.
    */
   const notAPlace = (place: string, why: string): number => {
-    io.err(`${usageError(settings.name, `${escaped(place, 300)} ${why}: left alone, since the lock removes only what it made; the command was not run`, script)}\n`);
+    io.err(`${refusalLine(settings.name, `${escaped(place, 300)} ${why}: left alone, since the lock removes only what it made; the command was not run`)}\n`);
     return 2;
   };
 
@@ -1285,6 +1351,8 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     let started: { readonly ended: Promise<number> } | undefined;
     const startedAt = io.now();
     try {
+      // A measure that holds its place keeps the lights out whatever its state: its waiting mark goes first.
+      remove(roomMark);
       // Inside the try: a place whose files cannot all be written is given back at once, never held until it is stale.
       for (const one of holding) {
         // Its start time first, then its pid: a place read between the two names no holder yet, judged by its age.
@@ -1425,6 +1493,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         const blocking = disturbing();
         if (blocking !== undefined) {
           remove(roomEntry);
+          remove(roomMark);
           wait = blocking;
         } else {
           mkdirSync(at.room, { recursive: true, mode: 0o700 });
@@ -1433,10 +1502,11 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           // plant a link inside it. The entry is written again at each poll that is not held back.
           const roomProblem = ownDirectoryProblem(at.room, io.uid);
           if (roomProblem !== undefined) {
-            io.err(`${usageError(settings.name, `the waiting room cannot be used: ${escaped(roomProblem, 400)}; the command was not run`, script)}\n`);
+            io.err(`${refusalLine(settings.name, `the waiting room cannot be used: ${escaped(roomProblem, 400)}; the command was not run`)}\n`);
             return 2;
           }
           writeFileSync(roomEntry, `${me.started}\n`, { mode: 0o600 });
+          writeFileSync(roomMark, "", { mode: 0o600 });
           const lights = await at.lightsRun();
           if (typeof lights === "object") {
             return notAPlace(lights.place, lights.refused);
@@ -1473,10 +1543,13 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
         log(heldOut === undefined ? { event: "rejoined", id: ticket.id } : { event: "held", id: ticket.id, why: heldOut });
       }
       wasHeldOut = heldOut !== undefined;
+      // The first bound this run is outside of, its own: judged before its turn, which it then gives no run while it is.
+      const bounds = { least: least.value, most: most.value, room: room.value };
+      const machine = outside({ free: readValue(free), load: readValue(loaded), kib: readValue(kib) }, bounds);
       let position: number | undefined;
       try {
         if (heldOut === undefined) {
-          position = rank();
+          position = rank(machine === undefined);
         } else {
           leave();
         }
@@ -1490,7 +1563,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           store = directoryState(stateDir, io.now, MUTEX_MS, io.write);
           wait ??= { kind: "store", why: "the store was gone and is made again" };
         } else {
-          io.err(`${usageError(settings.name, `the store ${escaped(stateDir, 300)} cannot be written: ${escaped(wordsOf(error), 400)}; the command was not run`, script)}\n`);
+          io.err(`${refusalLine(settings.name, `the store ${escaped(stateDir, 300)} cannot be written: ${escaped(wordsOf(error), 400)}; the command was not run`)}\n`);
           return 2;
         }
       }
@@ -1508,8 +1581,6 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
           wait = { kind: "queue", why: `${String(position)} queued ahead` };
         }
       }
-      const bounds = { least: least.value, most: most.value, room: room.value };
-      const machine = outside({ free: readValue(free), load: readValue(loaded), kib: readValue(kib) }, bounds);
       if (wait === undefined && machine === undefined) {
         if (runClass === "light") {
           for (const slot of allowed) {
@@ -1561,18 +1632,21 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
       const readings = { memory: free, load: loaded, disk: kib };
       const machineWait = machine === undefined ? undefined : { kind: machine, why: waitWords(machine, readings[machine]) };
       const waiting = wait ?? machineWait ?? { kind: "held", why: WAIT_SAID.held };
-      // The log also records each move between the machine's bounds and its readings' words, which the line leaves unsaid.
+      // The log also records each move of the machine's bound behind another reason (a queue held by the load), which the
+      // line leaves unsaid.
       const boundWords = waiting === machineWait ? waiting.why : NO_BOUND_WORDS;
       if (logWait(`${saidKey(wait)}/${String(machine)}/${boundWords}`)) {
         // The bound too, whatever kind won: a queue held by the load counts against the load's ceiling. A position
         // never read is left out, as JSON leaves out what is undefined.
         log({ event: "waiting", id: ticket.id, kind: waiting.kind, why: waiting.why, bound: machine ?? null, free: readValue(free) ?? null, load: readValue(loaded) ?? null, kib: readValue(kib) ?? null, ...unreadOf(readings), ...boundsShown(bounds), ahead: position });
       }
-      if (sayWait(saidKey(wait))) {
+      if (sayWait(saidKey(waiting))) {
         const holderCommand = commandOf(lock);
         const gpuHolder = gpu ? `, GPU held by: ${commandOf(at.gpu)}` : "";
+        // A bound of the machine by its words alone: an unread reading's cause follows the reading itself.
+        const said = wait !== undefined || machine === undefined ? waiting.why : readings[machine].kind === "unread" ? WAIT_UNREAD[machine] : WAIT_SAID[machine];
         io.err(
-          `${settings.name}: waiting, ${runClass}${gpu ? " on the GPU" : ""} (${wait === undefined ? "" : `${wait.why}, `}free memory ${free.kind === "read" ? String(free.value) : "?"}% of at least ${String(least.value)}%${unreadSaid(free)}, free disk ${kib.kind === "read" ? diskShown(kib.value) : "?"} GiB of at least ${hundredthsShown(room.value)}${unreadSaid(kib)}, ${loadShown(loaded, most.value, prefixed(settings, "LOAD_CEILING"))}, lock held by: ${holderCommand}${gpuHolder})\n`,
+          `${settings.name}: waiting, ${runClass}${gpu ? " on the GPU" : ""} (${said}, free memory ${free.kind === "read" ? String(free.value) : "?"}% of at least ${String(least.value)}%${unreadSaid(free)}, free disk ${kib.kind === "read" ? diskShown(kib.value) : "?"} GiB of at least ${hundredthsShown(room.value)} GiB${unreadSaid(kib)}, ${loadShown(loaded, most.value, prefixed(settings, "LOAD_CEILING"))}, lock held by: ${holderCommand}${gpuHolder})\n`,
         );
       }
       // The POLL variable wins over the mode's poll, as over the base's.
@@ -1581,6 +1655,7 @@ export async function run(args: readonly string[], io: RunIo, hooks: Hooks = INE
     }
   } finally {
     remove(roomEntry);
+    remove(roomMark);
     try {
       await dequeue();
     } catch {

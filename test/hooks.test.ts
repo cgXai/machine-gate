@@ -1,8 +1,8 @@
 /**
- * The run's hooks: the lock's policy apart from its mechanism. `run` and what it imports read none of the policy's
- * modules, read by the TypeScript compiler's own parse of each module's imports; and a run given no hooks
- * (`INERT_HOOKS`) sweeps nothing, refuses `--keep` and `--first` as unknown options, claims and drops no grant, and
- * ranks every run alike.
+ * The run's hooks: the lock's policy apart from its mechanism. `run` and what it imports are modules of the tree, read
+ * by the TypeScript compiler's own parse of each module's imports, and the entries reach every one of them; and a run
+ * given no hooks (`INERT_HOOKS`) leaves in its store only what the run itself writes, refuses `--keep` and `--first`
+ * as unknown options, claims and drops no grant, and ranks every run alike.
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,13 +12,26 @@ import { describe, expect, it } from "vitest";
 import { closure as closureUnder, hookImports, specifiers } from "../gates/imports.ts";
 import type { Grant } from "../src/lock/grant-records.ts";
 import { INERT_HOOKS, type GrantHooks, type Hooks, type KeepHook, type Priorities } from "../src/lock/run.ts";
-import { cloned, events, foreign, logged, machine, queued, realDir, runs, START, waits } from "./machine.ts";
+import { events, foreign, logged, machine, queued, realDir, runs, START, waits } from "./machine.ts";
 
 /** The lock's sources. */
 const LOCK = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "lock");
 
-/** The policy's modules, which the run reaches only through its hooks. */
-const POLICY = ["sweep.ts", "keep.ts", "grants.ts", "priorities.ts", "debug-map.ts"];
+/** The tree's modules, by their paths relative to the lock's sources, sorted. */
+function sources(): string[] {
+  return readdirSync(join(LOCK, ".."), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts")).map((file) => relative(LOCK, join(LOCK, "..", file))).sort();
+}
+
+/**
+ * What a run given no hooks leaves in its store and beside its lock, its command ended: the store's directories and
+ * its log, as `state.ts` documents them, empty but the log; nothing beside the lock.
+ */
+const STORE: readonly string[] = ["grants", "grants-used", "log.jsonl", "queue"];
+
+/** Every file and directory under `dir`, by its path relative to it, sorted. */
+function entries(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
+}
 
 /** The repository's modules `entry` imports, itself included, however indirectly, by their paths relative to the lock's sources. */
 function closure(entry: string): string[] {
@@ -26,17 +39,22 @@ function closure(entry: string): string[] {
 }
 
 describe("the run's imports", () => {
-  it("hold none of the policy's modules, however indirectly, type-only imports included", () => {
+  it("are modules of the tree only, however indirectly, type-only imports included", () => {
     const run = closure("run.ts");
-    expect(run.filter((file) => POLICY.includes(file))).toStrictEqual([]);
-    // The control: the walk follows imports, through the store to the grants' records.
+    const tree = sources();
+    expect(run.filter((file) => !tree.includes(file))).toStrictEqual([]);
+    // The controls: the walk follows imports, through the store to the grants' records; and a module it reaches that
+    // is not among the tree's is named.
     expect(["run.ts", "state.ts", "grant-records.ts", "../escaped.ts"].filter((file) => !run.includes(file))).toStrictEqual([]);
+    const dir = realDir("lock-hooks-outside-");
+    writeFileSync(join(dir, "a.ts"), 'import { b } from "./b.ts";\n');
+    writeFileSync(join(dir, "b.ts"), "export const b = 1;\n");
+    expect(closureUnder(dir, "a.ts").filter((file) => !["a.ts"].includes(file))).toStrictEqual(["b.ts"]);
   });
 
   it("are every module the entries reach, and the entries, the lock's and the keeper's, reach every module of the tree, so that the walk sees any module a policy would add", () => {
-    const sources = readdirSync(join(LOCK, ".."), { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts")).map((file) => relative(LOCK, join(LOCK, "..", file))).sort();
     const reached = [...new Set([...closure("../cli/bin.ts"), ...closure("../cli/keeper.ts")])].sort();
-    expect([reached, reached.filter((file) => POLICY.includes(file))]).toStrictEqual([sources, []]);
+    expect(reached).toStrictEqual(sources());
   });
 
   it("are read from every form that names a module: an import, a type-only import, a re-export and a dynamic import", () => {
@@ -52,21 +70,23 @@ describe("a run given no hooks", () => {
     expect(INERT_HOOKS).toStrictEqual({ sharedParents: [] });
   });
 
-  it("never sweeps, however low the disk, records no target and reads no binary's debug map", async () => {
-    const fake = machine();
-    const documents = realDir("lock-hooks-documents-");
-    mkdirSync(join(documents, "a", ".git"), { recursive: true });
-    cloned(join(documents, "a", ".git"));
-    const cache = join(documents, "a", "target", "debug", "incremental", "x-1");
-    mkdirSync(cache, { recursive: true });
-    writeFileSync(join(documents, "a", "target", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n");
-    writeFileSync(join(documents, "a", "target", "debug", "a.out"), "binary");
-    fake.env["KILN_SWEEP_DOCUMENTS"] = documents;
-    fake.env["KILN_SWEEP_TEMP"] = documents;
-    // Above the runs' floor of 12 GiB, under the sweep's 20.
-    fake.readings.kib = 15 * 1_048_576;
-    expect(await runs(fake, ["x"])).toBe(0);
-    expect([existsSync(cache), existsSync(join(fake.state, "seen")), existsSync(join(fake.state, "swept-at")), existsSync(`${fake.lock}.sweep`), fake.asked, events(fake)]).toStrictEqual([true, false, false, false, [], ["started", "ended"]]);
+  it("leaves in its store and beside its lock only what the run writes, however low the disk, and asks no command but its readings", async () => {
+    // A sweep that records a file in the store at each poll: the cheat the law must see.
+    const cheat: Hooks = { sharedParents: [], sweep: (context) => ({ record: () => { writeFileSync(join(context.stateDir, "seen"), ""); }, ifLow: () => Promise.resolve() }) };
+    const [inert, cheated] = [machine(), machine(cheat)];
+    const left: string[][] = [];
+    for (const fake of [inert, cheated]) {
+      // Above the runs' floor of 12 GiB, and low: 15 GiB free.
+      fake.readings.kib = 15 * 1_048_576;
+      expect(await runs(fake, ["x"])).toBe(0);
+      left.push([...entries(fake.state), ...entries(dirname(fake.lock)).filter((entry) => entry !== "lock.state" && !entry.startsWith("lock.state/"))]);
+    }
+    expect([left, events(inert)]).toStrictEqual([[STORE, [...STORE, "seen"].sort()], ["started", "ended"]]);
+  });
+
+  it("is held by a fake machine that refuses a command the lock does not make, so that no test passes on a command answered by default", async () => {
+    const asking: Hooks = { sharedParents: [], sweep: (context) => ({ record: () => undefined, ifLow: () => { context.io.query("/usr/bin/true", ["-x"]); return Promise.resolve(); } }) };
+    await expect(runs(machine(asking), ["x"])).rejects.toStrictEqual(new Error("the fake machine knows no command /usr/bin/true -x"));
   });
 
   it("refuses --keep as an unknown option, alone or among the flags, exit 2, changing no keep file and running nothing", async () => {
@@ -128,23 +148,23 @@ function sweepImports(text: string, file: string, banned: readonly string[]): st
 }
 
 describe("the sweep hook's type", () => {
-  /** The modules whose types the sweep hook's must never name: the private sweep's and its debug map's. */
-  const BANNED = ["./sweep.ts", "./debug-map.ts"];
+  /** Modules whose types the sweep hook's must never name: invented ones, which a policy beside the run could hold. */
+  const BANNED = ["./cleaner.ts", "./symbols.ts"];
 
-  it("names no type of the private sweep's modules, however deeply through the run's own types", () => {
+  it("names no type of a policy's modules, however deeply through the run's own types", () => {
     expect(sweepImports(readFileSync(join(LOCK, "run.ts"), "utf8"), "run.ts", BANNED)).toStrictEqual([]);
   });
 
   it("is read through the run's own types, so that a type of the sweep's module nested in one is seen: the control", () => {
     const planted = [
-      'import type { Roots } from "./sweep.ts";',
-      'import type { Map as DebugMap } from "./debug-map.ts";',
+      'import type { Roots } from "./cleaner.ts";',
+      'import type { Map as DebugMap } from "./symbols.ts";',
       'import type { Child } from "./child.ts";',
       "interface Inner { readonly roots: Roots; readonly child: Child }",
       "type Context = { readonly inner: Inner; readonly map: DebugMap };",
       "export interface Hooks { readonly sweep?: (context: Context) => void; readonly keep?: Roots }",
     ].join("\n");
-    expect([sweepImports(planted, "planted.ts", BANNED), sweepImports("export interface Hooks { readonly keep?: string }", "none.ts", BANNED)]).toStrictEqual([["DebugMap from ./debug-map.ts", "Roots from ./sweep.ts"], ["no sweep member in Hooks"]]);
+    expect([sweepImports(planted, "planted.ts", BANNED), sweepImports("export interface Hooks { readonly keep?: string }", "none.ts", BANNED)]).toStrictEqual([["DebugMap from ./symbols.ts", "Roots from ./cleaner.ts"], ["no sweep member in Hooks"]]);
   });
 
   it("takes a sweep written from the type alone, of generic inputs only (declared roots, a reader of the file system, the log and the clock), and calls it", async () => {

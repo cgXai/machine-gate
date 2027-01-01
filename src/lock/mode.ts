@@ -15,8 +15,8 @@ import { writeWhole } from "./files.ts";
 import { fileText, ownDirectoryProblem } from "./places.ts";
 import type { Answer } from "./query.ts";
 import { choose, localMinute, type Facts } from "./rules.ts";
-import { merged, type Settings } from "./settings.ts";
-import { usageError } from "./words.ts";
+import { BASE, merged, type Settings } from "./settings.ts";
+import { refusalLine, usageError } from "./words.ts";
 
 /** The active mode's file, in the store's directory. */
 export const MODE_FILE = "mode";
@@ -156,7 +156,7 @@ export function modeCommand(args: readonly string[], script: string, io: ModeIo,
     // The store a run would refuse is never written: another user's, or one others may write in.
     const problem = ownDirectoryProblem(stateDir, io.uid);
     if (problem !== undefined) {
-      io.err(`${usageError(settings.name, `the store ${escaped(stateDir, 300)} cannot be used: ${escaped(problem, 400)}; no mode set`, script)}\n`);
+      io.err(`${refusalLine(settings.name, `the store ${escaped(stateDir, 300)} cannot be used: ${escaped(problem, 400)}; no mode set`)}\n`);
       return 2;
     }
     try {
@@ -168,7 +168,7 @@ export function modeCommand(args: readonly string[], script: string, io: ModeIo,
   }
   if (verb === "show" && name === undefined) {
     const now = active(settings, readMode(stateDir), factsOf(io, readTimeoutMs));
-    io.out(`${now.mode ?? "base"} (${now.how})\n`);
+    io.out(`${now.mode ?? BASE} (${now.how})\n`);
     return 0;
   }
   if (verb === "clear" && name === undefined) {

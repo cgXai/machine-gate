@@ -175,21 +175,22 @@ describe("the workflows", () => {
     expect(header.includes("on macOS, the one system machine-gate runs on today (on any other its entry refuses to start; a Linux job comes with the Linux readers)")).toBe(true);
   });
 
-  it("say in each header what the mutation job holds for 0.1.0-alpha.1: survivors reported, each listed, the list held to the run", () => {
-    const said = "report the mutants left alive without failing for 0.1.0-alpha.1 alone, and fail when mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any surviving mutant";
+  it("say in each header what the mutation job holds for 0.1.0-alpha.1 and 0.1.0-alpha.2: survivors reported, each listed, the list held to the run", () => {
+    const said = "report the mutants left alive without failing for 0.1.0-alpha.1 and 0.1.0-alpha.2 alone, and fail when mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any surviving mutant";
     const header = (name: string): string => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8").split("\n").filter((line) => line.startsWith("#")).map((line) => line.replace(/^# ?/u, "")).join(" ");
     expect([header("ci.yml").includes(said), header("release.yml").includes(said), `${header("ci.yml")} ${header("release.yml")}`.includes("which fail on any surviving mutant")]).toStrictEqual([true, true, false]);
   });
 
-  it("test the Node versions the README names, the floor being package.json's engines and .node-version", () => {
+  it("test the Node versions the README names, the floor and the 23 line's edge being package.json's engines and .node-version", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8").replace(/\n */gu, " ");
     const engines: unknown = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect([
       CI.includes("        node: [22.18.0, 26.15.1]"),
       readme.includes("The checks run under Node 22.18.0 and 26.15.1 (the current LTS)"),
+      readme.includes("macOS and Node 22.18 or later, and 23.6 or later on the 23 line, the first there that strips types by default (https://nodejs.org/en/blog/release/v23.6.0)."),
       typeof engines === "object" && engines !== null && "engines" in engines ? engines.engines : undefined,
       readFileSync(new URL("../.node-version", import.meta.url), "utf8"),
-    ]).toStrictEqual([true, true, { node: ">=22.18" }, "22.18.0\n"]);
+    ]).toStrictEqual([true, true, true, { node: "^22.18.0 || >=23.6.0" }, "22.18.0\n"]);
   });
 
   it("name only gates the tree holds: each ./gates/<x>.ts a step imports exists, so that no step runs a missing check", () => {

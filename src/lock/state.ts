@@ -102,13 +102,16 @@ export class StateError extends Error {
   }
 }
 
+/** The highest priority a ticket carries, as a priorities file's entry is at most (`policy-files.ts`). */
+const PRIORITY_MOST = 100;
+
 /** The run classes, to check a parsed class against. */
 const CLASSES: readonly RunClass[] = ["light", "heavy", "measure"];
 
 /**
- * What every ticket file declares its run needs, in the queue's shared format: one core, no memory, no time. The format
- * holds the field for runs that declare their needs, which a reader of the format may require; this version declares
- * none and its admission does not read the field, so a ticket read back leaves it out.
+ * What every ticket file declares its run needs: one core, no memory, no time, a field kept for another reader of the
+ * queue, outside the package's versioning as the rest of the store is (no format of it is versioned yet); this version
+ * declares no needs and its admission does not read the field, so a ticket read back leaves it out.
  */
 const DECLARED = { cores: 1, memoryMiB: 0, minutes: 0 } as const;
 
@@ -157,6 +160,14 @@ export function parseTicket(value: unknown, most = PID_MOST): Ticket | string {
   if (gpu !== undefined && gpu !== true) {
     return "no valid GPU mark";
   }
+  const { ready } = value;
+  if (ready !== undefined && ready !== false) {
+    return "no valid readiness";
+  }
+  const { priority } = value;
+  if (priority !== undefined && !(Number.isSafeInteger(priority) && atLeast(priority, 0) && priority <= PRIORITY_MOST)) {
+    return "no valid priority";
+  }
   if (!isRecord(waiter) || typeof waiter["host"] !== "string" || waiter["host"] === "" || !Number.isSafeInteger(waiter["pid"]) || !atLeast(waiter["pid"], 1) || waiter["pid"] > most || typeof waiter["started"] !== "string" || waiter["started"] === "") {
     return "no valid waiter";
   }
@@ -168,6 +179,8 @@ export function parseTicket(value: unknown, most = PID_MOST): Ticket | string {
     waiter: { host: waiter["host"], pid: waiter["pid"], started: waiter["started"] },
     ...(first === undefined ? {} : { first }),
     ...(gpu === undefined ? {} : { gpu }),
+    ...(priority === undefined ? {} : { priority }),
+    ...(ready === undefined ? {} : { ready }),
   };
 }
 

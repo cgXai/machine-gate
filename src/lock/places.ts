@@ -43,6 +43,11 @@ export interface PlacesIo {
   readonly alive: (pid: number) => boolean;
   /** Whether a child still lives: its pid, started when it was. */
   readonly lives: (child: Child) => boolean;
+  /**
+   * A child as one reading sees it, its pid started when it was: gone, living, or living and stopped; one whose state
+   * cannot be read lives and is not stopped, as `lives` has it.
+   */
+  readonly seen: (child: Child) => "gone" | "lives" | "stopped";
   /** Waits before a removal under the reaper: the run's `racePauseMs`, none for a real run. */
   readonly pause: () => Promise<void>;
   /** Tells the log that a place is kept for an orphaned child of a crashed supervisor. */
@@ -98,7 +103,7 @@ export function fileText(file: string): FileText {
 
 /**
  * The text of a file, or `undefined` when there is none to read: absent or refused alike, for the readers where both
- * mean no value (a record the sweep passes over); a place, a threshold and the mode file read `fileText` instead.
+ * mean no value (a place's holder or child, a reaper's holder as it is released); a place, a threshold and the mode file read `fileText` instead.
  */
 export function readOptional(file: string): string | undefined {
   const read = fileText(file);
@@ -237,6 +242,25 @@ function roomEntry(room: string, name: string): boolean {
 }
 
 /**
+ * The mark a waiting measure writes beside its entry in the waiting room `room` while it waits, removed once it holds
+ * its place: a measure found stopped while it waits is passed over, never one that holds its place. A name older
+ * versions skip, since an entry's name is a pid alone (`roomEntry`).
+ */
+export function waitingMark(room: string, pid: number | string): string {
+  return join(room, `${String(pid)}.waiting`);
+}
+
+/** Whether a regular file stands at `path`. */
+function regularAt(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+/** Whether the waiting mark of `name` in `room` stands, as a regular file. */
+function marked(room: string, name: string): boolean {
+  return regularAt(waitingMark(room, name));
+}
+
+/**
  * Removes a waiting room's entry `roomEntry` accepted, a regular file: nothing when it is gone (another run removed it
  * first). Never a directory, which `rmSync` without `recursive` refuses: one that stands in its place since it was
  * read ends the run with the file system's refusal, nothing removed.
@@ -324,7 +348,8 @@ export interface Places {
   readonly reap: (place: string) => Promise<string | undefined>;
   /**
    * What holds the door, other than `own`: a campaign's reservation, else a measure that waits or runs, else nothing;
-   * the entries of measures gone, and of reservations ended, are removed.
+   * the entries of measures gone, and of reservations ended, are removed, and so is a waiting mark left with no entry
+   * by a measure no longer living. Each measure's entry is read once (`PlacesIo.seen`).
    */
   readonly measureWaits: (own: number) => "reservation" | "measure" | undefined;
   /** Whether a light slot is held now, its stale ones reaped; a slot the lock did not make, by its path and why. */
@@ -447,6 +472,14 @@ export function places(lock: string, io: PlacesIo): Places {
     measureWaits: (own) => {
       let found: "reservation" | "measure" | undefined;
       for (const entry of entries(room)) {
+        // A waiting mark whose entry is gone and whose pid lives no more is removed: its measure left between its two
+        // removals. A mark removed wrongly only counts its measure as waiting, the side that keeps runs out.
+        const lone = /^([1-9][0-9]*)\.waiting$/u.exec(entry)?.[1];
+        // The name listed is the one judged and removed, so that only a mark's exact name is ever removed.
+        if (lone !== undefined && lone !== String(own) && !roomEntry(room, lone) && regularAt(join(room, entry)) && !io.alive(Number(lone))) {
+          removeEntry(join(room, entry));
+          continue;
+        }
         // A name the lock never writes there is no measure's: neither counted nor removed.
         if (entry === String(own) || !roomEntry(room, entry)) {
           continue;
@@ -457,18 +490,27 @@ export function places(lock: string, io: PlacesIo): Places {
         const reserved = reservedBy(started);
         // A campaign's reservation holds while its end is to come and its pid lives, started when it says; an entry
         // that cannot be read holds, as a place does, never removed for what it might say.
+        // A measure's entry is read once (`seen`): whether it lives and whether it is stopped come from one reading.
+        const seen = reserved === undefined && started !== undefined && started !== "" ? io.seen({ pid, started }) : undefined;
         const holds =
           read.kind === "refused" ||
           (reserved === undefined
-            ? started === undefined || started === ""
+            ? seen === undefined
               ? io.alive(pid)
-              : io.lives({ pid, started })
+              : seen !== "gone"
             : io.now() < reserved.until * 1000 && io.lives({ pid, started: reserved.started }));
+        // A measure stopped while it waits (its mark stands) is passed over, neither counted nor removed, so that it
+        // holds no run back until it runs again; one that holds its place has no mark, and is seen whatever its state.
+        const passedOver = seen === "stopped" && marked(room, entry);
+        if (passedOver) {
+          continue;
+        }
         if (holds) {
           // A reservation is said before a measure: it is the longer hold, and the one a run cannot see otherwise.
           found = reserved === undefined ? (found ?? "measure") : "reservation";
         } else {
           removeEntry(join(room, entry));
+          removeEntry(waitingMark(room, entry));
         }
       }
       return found;

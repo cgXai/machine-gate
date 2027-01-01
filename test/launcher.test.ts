@@ -1,6 +1,6 @@
 /**
- * The launcher, `machine-gate`, run by `sh` as an installed package or a clone runs it: it refuses a missing or old Node
- * with one line and exit 2, the command not run, and otherwise runs the entry with its own path and the arguments
+ * The launcher, `machine-gate`, run by `sh` as an installed package or a clone runs it: it refuses a missing or old Node,
+ * or one whose version it cannot read, with one line and exit 2, the command not run, and otherwise runs the entry with its own path and the arguments
  * unchanged: the TypeScript entry in a clone, the built one in a package, through any chain of symbolic links. Each
  * test runs under macOS's `/bin/sh` (bash in its POSIX mode) and under `/bin/dash`, the strict POSIX shell Debian's
  * and Ubuntu's `sh` is, so that the launcher holds to what POSIX sh gives on every machine that runs it.
@@ -34,8 +34,8 @@ function scratch(): string {
 
 /**
  * A copy of the launcher in a fresh package directory, holding the clone's entry when `clone` and only the built one
- * otherwise, and a `node` in a directory of its own that says `version` and prints the arguments it was given, one
- * per line.
+ * otherwise, and a `node` in a directory of its own whose `--version` prints exactly `version` (no line break added,
+ * so that an empty one prints nothing) and which otherwise prints the arguments it was given, one per line.
  */
 function packageWith(clone: boolean, version: string): { readonly root: string; readonly launcher: string; readonly bin: string } {
   const root = scratch();
@@ -46,7 +46,8 @@ function packageWith(clone: boolean, version: string): { readonly root: string; 
   writeFileSync(join(root, clone ? "src/cli/bin.ts" : "dist/cli/bin.js"), "");
   const bin = join(root, "fake-bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "node"), `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\nfor a in "$@"; do echo "arg:$a"; done\n`);
+  writeFileSync(join(bin, "version"), version);
+  writeFileSync(join(bin, "node"), `#!/bin/sh\nif [ "$1" = --version ]; then cat "${bin}/version"; exit 0; fi\nfor a in "$@"; do echo "arg:$a"; done\n`);
   chmodSync(join(bin, "node"), 0o755);
   return { root, launcher, bin };
 }
@@ -74,7 +75,7 @@ describe.each(SHELLS)("the launcher under %s", (shell) => {
   });
 
   it("runs the built entry in a package, which holds no TypeScript entry", () => {
-    const { root, launcher, bin } = packageWith(false, "v23.0.0");
+    const { root, launcher, bin } = packageWith(false, "v23.6.0");
     expect(launch(shell, launcher, ["true"], `${bin}:/usr/bin:/bin`)).toStrictEqual({ code: 0, out: `arg:${root}/dist/cli/bin.js\narg:${launcher}\narg:true\n`, err: "" });
   });
 
@@ -88,18 +89,52 @@ describe.each(SHELLS)("the launcher under %s", (shell) => {
     expect(launch(shell, called, ["x"], `${bin}:/usr/bin:/bin`)).toStrictEqual({ code: 0, out: `arg:${root}/dist/cli/bin.js\narg:${called}\narg:x\n`, err: "" });
   });
 
-  it("refuses a Node older than 22.18, at the edge and below, with one line and exit 2, the command not run", () => {
-    for (const version of ["v22.17.9", "v21.99.0", "garbled"]) {
-      const { launcher, bin } = packageWith(true, version);
-      expect([version, launch(shell, launcher, ["x"], `${bin}:/usr/bin:/bin`)]).toStrictEqual([
-        version,
-        { code: 2, out: "", err: `error: machine-gate: the lock program failed: node ${version} is older than 22.18; the command was not run\n` },
-      ]);
-    }
+  // One test per version, each a start of the launcher, so that no test's time grows with the table.
+  // Below 22.18, at its edge and below; and on the 23 line, which strips types by default only from 23.6.0
+  // (https://nodejs.org/en/blog/release/v23.6.0), its first release and the last before that edge.
+  it.each(["v22.17.9", "v21.99.0", "v0.0.0", "v22.0.0-nightly2025", "v23.0.0", "v23.5.9"])("refuses a Node older than it runs on, at each edge and below, naming the version it read (%j), and exit 2, the command not run", (version) => {
+    const { launcher, bin } = packageWith(true, version);
+    expect(launch(shell, launcher, ["x"], `${bin}:/usr/bin:/bin`)).toStrictEqual({ code: 2, out: "", err: `error: machine-gate: node ${version} is older than it runs on: 22.18 or later, 23.6 or later on the 23 line; the command was not run\n` });
   });
 
-  it("refuses with no Node on the path, one line and exit 2, the command not run", () => {
+  // At the edge, above it, a major of three digits (which a comparison of text would put under 22), the longest version
+  // it reads (40 characters), and trailing line breaks, which a command's output drops.
+  it.each(["v22.18.0", "v22.100.0", "v23.6.0", "v23.10.0", "v24.0.0", "v26.15.1", "v100.0.0", `v22.18.0-${"a".repeat(31)}`, "v22.18.0\n\n"])("runs under a Node of 22.18 or later, 23.6 or later on the 23 line (%j), its numbers compared as numbers", (version) => {
+    const { root, launcher, bin } = packageWith(false, version);
+    expect(launch(shell, launcher, ["x"], `${bin}:/usr/bin:/bin`)).toStrictEqual({ code: 0, out: `arg:${root}/dist/cli/bin.js\narg:${launcher}\narg:x\n`, err: "" });
+  });
+
+  /** The line of a Node whose version the launcher cannot read: it quotes none of what the Node printed. */
+  const UNREAD = "error: machine-gate: cannot read the version node gives, and it needs Node 22.18 or later, 23.6 or later on the 23 line; the command was not run\n";
+
+  // Nothing, a line break alone, no version, one without its `v` or its patch, a field that is no number, a trailing
+  // blank, one character past the longest, a control sequence, a second line, a carriage return, a forged second line.
+  it.each([
+    "",
+    "\n",
+    "garbled",
+    "22.18.0",
+    "v22.18",
+    "v22.x.0",
+    "v23-nightly",
+    "v22.18.0 ",
+    `v22.18.0-${"a".repeat(32)}`,
+    "v22.18.0\u001b[2J",
+    "v22.18.0\nv22.18.0",
+    "v22.18.0\r",
+    "v99.0.0\nerror: forged",
+  ])("refuses a Node whose version it cannot read (%j), quoting none of it, and exit 2, the command not run", (version) => {
+    const { launcher, bin } = packageWith(true, version);
+    expect(launch(shell, launcher, ["x"], `${bin}:/usr/bin:/bin`)).toStrictEqual({ code: 2, out: "", err: UNREAD });
+  });
+
+  it.each(["", "garbled"])("refuses a Node whose version it cannot read (%j) from an installed package too, the entry's kind aside", (version) => {
+    const { launcher, bin } = packageWith(false, version);
+    expect(launch(shell, launcher, ["x"], `${bin}:/usr/bin:/bin`)).toStrictEqual({ code: 2, out: "", err: UNREAD });
+  });
+
+  it("refuses with no Node on the path, with a line of its own naming the Node it needs, and exit 2, the command not run", () => {
     const { launcher } = packageWith(true, "v22.18.0");
-    expect(launch(shell, launcher, ["x"], "/usr/bin:/bin")).toStrictEqual({ code: 2, out: "", err: "error: machine-gate: the lock program failed: no node on PATH; the command was not run\n" });
+    expect(launch(shell, launcher, ["x"], "/usr/bin:/bin")).toStrictEqual({ code: 2, out: "", err: "error: machine-gate: no node on PATH, and it needs Node 22.18 or later, 23.6 or later on the 23 line; the command was not run\n" });
   });
 });

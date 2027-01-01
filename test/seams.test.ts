@@ -189,8 +189,8 @@ describe("a run given a priorities' hook", () => {
   it("lets a waiting run of higher priority go first, logs its own run as of the lowest, and says the hook's flaw once", async () => {
     const fake = machine({ sharedParents: [], priorities: () => prioritiesOf("the priorities file is not JSON") });
     fake.started.set(55, "start 55");
-    // Queued after this run, so that only its priority puts it ahead.
-    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1 }));
+    // Queued after this run, so that only its priority puts it ahead: 5, as its own run charges it under the same hook.
+    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1, priority: 5 }));
     fake.steps.push(() => undefined);
     fake.steps.push(() => {
       rmSync(join(fake.state, "queue", "first.json"));
@@ -198,14 +198,14 @@ describe("a run given a priorities' hook", () => {
     expect(await runs(fake, ["x"])).toBe(0);
     const flaws = fake.err.filter((line) => line === "kiln-gate: the priorities file is not JSON: ignored");
     const lowest = logged(fake).filter((event) => event["event"] === "no priority for this checkout: the lowest");
-    expect([flaws.length, lowest.length, fake.err.filter((line) => line.startsWith("kiln-gate: waiting"))]).toStrictEqual([1, 1, ["kiln-gate: waiting, heavy (1 queued ahead, free memory 50% of at least 30%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody)"]]);
+    expect([flaws.length, lowest.length, fake.err.filter((line) => line.startsWith("kiln-gate: waiting"))]).toStrictEqual([1, 1, ["kiln-gate: waiting, heavy (1 queued ahead, free memory 50% of at least 30%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody)"]]);
   });
 
   it("says the hook's flaw once while it stays, and nothing more once it is gone", async () => {
     const flaws = ["the priorities file is not JSON", "the priorities file is not JSON", undefined, undefined];
     const fake = machine({ sharedParents: [], priorities: () => prioritiesOf(flaws.shift()) });
     fake.started.set(55, "start 55");
-    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1 }));
+    queued(fake, foreign("first", 55, "heavy", { enqueuedAt: START + 1, priority: 5 }));
     fake.steps.push(() => undefined);
     fake.steps.push(() => undefined);
     fake.steps.push(() => {

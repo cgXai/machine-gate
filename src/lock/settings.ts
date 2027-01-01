@@ -10,7 +10,7 @@
  * file's directory; one under `~/` with no home reads as unset, the lock's own path apart, which is then refused.
  *
  * The file is found through the variable `SETTINGS_VARIABLE`, named with the default prefix since the prefix itself is
- * read from the file; else at the path the lock's entry passes (the private lock's own file); else at the per-user
+ * read from the file; else at the path an embedder's entry passes (`machine-gate`'s passes none); else at the per-user
  * default, `$XDG_CONFIG_HOME/machine-gate/settings`, else `~/.config/machine-gate/settings` (`userSettings`).
  *
  * Each threshold is a value here, which a file the settings name may override at each poll (`memory_floor_file` and
@@ -30,9 +30,10 @@ import { IDLE_SHARE, tenthsOf } from "./idle-app.ts";
 import { READ_TIMEOUT_MS } from "./query.ts";
 import { absent } from "./places.ts";
 import { PRIORITY_RANGE, priorityOf } from "./policy-files.ts";
-import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING } from "./readings.ts";
+import { type Ceiling, ceilingOf, ceilingWell, inHundredths, LIGHT_SLOTS, MOST_LIGHT_SLOTS, NO_CEILING, settingValue } from "./readings.ts";
 import { hundredthsOf, milliseconds, percent, wholeAndFraction } from "./quantities.ts";
 import { ruleOf, type Rule } from "./rules.ts";
+import { markdownProse } from "./words.ts";
 
 /** The prefix of the environment variables when the settings name none. */
 export const DEFAULT_PREFIX = "MACHINE_GATE_";
@@ -167,7 +168,7 @@ export const READ_TIMEOUT_MOST_S = 20;
 
 /**
  * The shortest a reading of the machine may be given, in milliseconds: one second, our choice. Each reading starts a
- * process (`vm_stat`, `ps`, `df` and the like), which under the load a lock exists for can take a large part of a
+ * process (`memory_pressure`, `sysctl`, `df` or `ps`), which under the load a lock exists for can take a large part of a
  * second, so that a shorter timeout would end readings that would have answered and hold every run on a failed one.
  */
 export const READ_TIMEOUT_LEAST_MS = 1000;
@@ -259,7 +260,7 @@ export const KEYS = {
   name: { field: "name", modal: false, kind: "name", fallback: "machine-gate", example: "acme-gate", basis: "the tool's name" },
   lock: { field: "lock", modal: false, kind: "lock", fallback: "~/.local/state/machine-gate/lock", example: "~/.local/state/acme-gate/lock", basis: "our choice: per user, under the state directory of the XDG Base Directory specification" },
   state_dir: { field: "stateDir", modal: false, kind: "path", fallback: "~/.local/state/machine-gate", example: "~/.cache/acme-gate", basis: "our choice: the state directory of the XDG Base Directory specification" },
-  poll: { field: "pollMs", modal: true, kind: "seconds", fallback: "5", example: "1", basis: "our choice: a turn is taken within seconds, at one reading of the machine per poll" },
+  poll: { field: "pollMs", modal: true, kind: "seconds", fallback: "5", example: "1", basis: "our choice: a turn is taken within seconds, at one reading of the machine, and of each other waiting run's start time, per poll" },
   shared_poll: { field: "sharedPollMs", modal: false, kind: "seconds", fallback: String(SHARED_POLL_MS / 1000), example: "0.5", basis: "our choice: a disturber that starts during a measure is seen within seconds" },
   read_timeout: { field: "readTimeoutMs", modal: false, kind: "timeout", fallback: String(READ_TIMEOUT_MS / 1000), example: "15", basis: "estimate, to check: ps answered in well under a second on the machines it was measured on; the other readings are not measured" },
   idle_share: { field: "idleTenths", modal: true, kind: "share", fallback: String(IDLE_SHARE), example: "5", basis: "estimate, to check: an app at rest uses a few percent of one core at most" },
@@ -378,13 +379,13 @@ function settingsFrom(set: Texts, modes: ReadonlyMap<string, Mode> = new Map(), 
 
 /** The README's table of the keys: each key's type, default, range, example, and whether a mode may set it. */
 export function schemaTable(): string {
-  const rows = Object.entries(KEYS).map(([key, entry]) => `| \`${key}\` | ${KINDS[entry.kind].type} | ${entry.fallback === undefined ? "none" : `\`${entry.fallback}\``} | ${KINDS[entry.kind].range} | \`${entry.example}\` | ${entry.modal ? "yes" : "no"} | ${entry.basis} |`);
+  const rows = Object.entries(KEYS).map(([key, entry]) => markdownProse(`| \`${key}\` | ${KINDS[entry.kind].type} | ${entry.fallback === undefined ? "none" : `\`${entry.fallback}\``} | ${KINDS[entry.kind].range} | \`${entry.example}\` | ${entry.modal ? "yes" : "no"} | ${entry.basis} |`));
   return ["| Key | Type | Default | Range | Example | In a mode | Basis |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows, ""].join("\n");
 }
 
 /** The README's table of the variables: each by its name after the prefix, with what it sets. */
 export function variablesTable(): string {
-  const rows = VARIABLES.map((name) => `| \`<prefix>${name}\` | ${VARIABLE_DOCS[name]} |`);
+  const rows = VARIABLES.map((name) => markdownProse(`| \`<prefix>${name}\` | ${VARIABLE_DOCS[name]} |`));
   return ["| Variable | What it sets |", "| --- | --- |", ...rows, ""].join("\n");
 }
 
@@ -401,6 +402,9 @@ const RULES_SECTION = "[rules]";
 
 /** What a line that begins a mode opens with, before its name. */
 const SECTION_OPENS = "[mode ";
+
+/** The word `--mode show` prints when no mode applies (`mode.ts`): no mode may be named so, or it would read as the base. */
+export const BASE = "base";
 
 /** A key as a line writes it, before its `=`. */
 const KEY = /^[a-z_]+$/u;
@@ -487,6 +491,9 @@ export function parseSettings(text: string, file: string, home: string | undefin
       if (!KINDS.name.test(name)) {
         return { error: refusal(file, number, `mode name: '${escaped(name, 80)}' is not ${KINDS.name.range}`) };
       }
+      if (name === BASE) {
+        return { error: refusal(file, number, `mode name: '${BASE}' is reserved for the base settings, the word --mode show prints when no mode applies`) };
+      }
       const begunAt = begun.get(name);
       if (begunAt !== undefined) {
         return { error: refusal(file, number, `mode ${name} given twice, first on line ${String(begunAt)}`) };
@@ -503,7 +510,8 @@ export function parseSettings(text: string, file: string, home: string | undefin
     if (equals === -1 || !KEY.test(key)) {
       return { error: refusal(file, number, `not a key = value line: '${escaped(line, 80)}'`) };
     }
-    const value = line.slice(equals + 1).trim();
+    // Trimmed as a setting's file is (`settingValue`), so that the key and its file accept the same values.
+    const value = settingValue(line.slice(equals + 1));
     if (inRules) {
       const why = value === "" ? `${key} has no value` : rules.at(-1)?.kind === "default" ? "a rule after the default, which always holds, would never hold" : undefined;
       const read = why === undefined ? ruleOf(key, value, number) : { why };
@@ -591,16 +599,19 @@ export function passwdHome(read: () => { readonly homedir: string }): string | u
   }
 }
 
+/** The per-user settings file's path under a configuration directory (`userSettings`), which the usage names too. */
+export const USER_SETTINGS = "machine-gate/settings";
+
 /**
- * The per-user settings file: under `XDG_CONFIG_HOME` when it is an absolute path, else under the user's `home`'s
- * `.config`; none without either.
+ * The per-user settings file: `USER_SETTINGS` under `XDG_CONFIG_HOME` when it is an absolute path, else under the
+ * user's `home`'s `.config`; none without either.
  */
 export function userSettings(env: Readonly<Record<string, string | undefined>>, home: string | undefined): string | undefined {
   const config = env["XDG_CONFIG_HOME"];
   if (config !== undefined && isAbsolute(config)) {
-    return join(config, "machine-gate", "settings");
+    return join(config, USER_SETTINGS);
   }
-  return home === undefined || home === "" ? undefined : join(home, ".config", "machine-gate", "settings");
+  return home === undefined || home === "" ? undefined : join(home, ".config", USER_SETTINGS);
 }
 
 /**

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { alive, ioOf, KEEPER, main, SIGNALS, type Policy, type Process } from "../src/cli/main.ts";
+import { alive, ioOf, KEEPER, main, manifestVersion, SIGNALS, type Policy, type Process } from "../src/cli/main.ts";
 import { keptOf } from "../src/lock/keeper.ts";
 import { INERT_HOOKS } from "../src/lock/run.ts";
 import { wakeOf } from "../src/lock/sleep.ts";
@@ -16,6 +16,8 @@ class FakeChild extends EventEmitter {
   readonly pid: number | undefined;
   /** Whether it was let go (`unref`). */
   unrefd = false;
+  /** The signals sent to it, in their order. */
+  readonly signals: NodeJS.Signals[] = [];
 
   /** A child of pid `pid`. */
   constructor(pid: number | undefined) {
@@ -27,6 +29,12 @@ class FakeChild extends EventEmitter {
   unref(): this {
     this.unrefd = true;
     return this;
+  }
+
+  /** Sends it `signal`: kept, as a real child is told it. */
+  kill(signal: NodeJS.Signals): boolean {
+    this.signals.push(signal);
+    return true;
   }
 }
 
@@ -75,6 +83,7 @@ function processOf(fake: Machine, args: readonly string[], over: Partial<Process
       return { homedir: fake.home };
     },
     platform: fake.io.platform,
+    version: fake.io.version,
     // No Node of the machine's: the keeper is only started here, never run.
     execPath: "/opt/test/node",
     host: fake.io.host,
@@ -192,7 +201,11 @@ describe("the entry's main", () => {
   it("ends a failure before the command starts with one line under the settings' name, exit 2, and the default name when they cannot be read", async () => {
     const fake = machine();
     const unread = processOf(fake, ["--heavy", "make"], { identify: () => ({ kind: "unread", why: "ps\nfailed" }) });
-    expect([await main(unread.proc, POLICY), unread.seen.stderr.written]).toStrictEqual([2, [`error: kiln-gate: the lock program failed: cannot read this process's start time (pid ${String(fake.io.pid)}): ps\\u000afailed; the command was not run\n`]]);
+    // A /bin/ps that cannot read the run's start time is a refusal of its own, its cause escaped, not the lock's failure.
+    expect([await main(unread.proc, POLICY), unread.seen.stderr.written]).toStrictEqual([
+      2,
+      [`error: kiln-gate: /bin/ps cannot read this run's start time (pid ${String(fake.io.pid)}): ps\\u000afailed; a run needs /bin/ps, to tell its own place from one a reused pid holds; the command was not run\n`],
+    ]);
     const throwing: Policy = {
       ...POLICY,
       wire: () => {
@@ -309,6 +322,27 @@ describe("the run's world on the process", () => {
     expect(timers).toStrictEqual([37]);
   });
 
+  it("passes TERM and HUP on to the command while it runs, never INT, which a terminal already sends the whole job, and nothing once it ended", () => {
+    const { proc, seen } = processOf(machine(), ["--heavy", "make"]);
+    const io = ioOf(proc, {}, 25, () => undefined, () => "kiln-gate");
+    const codes: number[] = [];
+    io.onSignal((code) => codes.push(code));
+    const send = (signal: NodeJS.Signals): void => {
+      seen.handlers.get(signal)?.();
+    };
+    send("SIGTERM");
+    void io.start("make", [], {}, "kiln-gate");
+    const child = seen.spawns[0]?.child;
+    send("SIGTERM");
+    send("SIGINT");
+    send("SIGHUP");
+    const during = [...(child?.signals ?? [])];
+    child?.emit("exit", null, "SIGTERM");
+    send("SIGTERM");
+    send("SIGHUP");
+    expect([during, child?.signals, codes]).toStrictEqual([["SIGTERM", "SIGHUP"], ["SIGTERM", "SIGHUP"], [143, 143, 130, 129, 143, 129]]);
+  });
+
   it("asks whether a pid lives through the process's own probe", () => {
     const probed: number[] = [];
     const { proc } = processOf(machine(), ["--heavy", "make"], {
@@ -341,3 +375,22 @@ describe("whether a process lives", () => {
   });
 });
 
+describe("manifestVersion", () => {
+  it("reads the version string of a manifest, and refuses one without, naming what it found, escaped", () => {
+    expect(manifestVersion('{"name": "x", "version": "1.2.3-rc.4"}')).toBe("1.2.3-rc.4");
+    const refusals = ['{"name": "x"}', '{"version": 3}', "null", '["version"]', '{"version": ["\\u001b[2J"]}'].map((text) => {
+      try {
+        return manifestVersion(text);
+      } catch (error: unknown) {
+        return error;
+      }
+    });
+    expect(refusals).toStrictEqual([
+      new Error("the package's manifest holds no version string (found: undefined)"),
+      new Error("the package's manifest holds no version string (found: 3)"),
+      new Error("the package's manifest holds no version string (found: undefined)"),
+      new Error("the package's manifest holds no version string (found: undefined)"),
+      new Error("the package's manifest holds no version string (found: \\u001b[2J)"),
+    ]);
+  });
+});

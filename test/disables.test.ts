@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import config from "../vitest.config.ts";
-import { disablesOf, problemsOf, registerOf, scopeProblems, type Entry } from "../gates/disables.ts";
+import { disablesOf, listedIn, problemsOf, registerOf, scopeProblems, type Entry } from "../gates/disables.ts";
 
 /** The package's root, the directory every path of the registers starts from. */
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -46,10 +46,23 @@ describe("the disable comments", () => {
   it("leave out of the coverage and of the mutants the same files, each reviewed: the tree", () => {
     const mutate: unknown = JSON.parse(readFileSync(join(ROOT, "stryker.config.json"), "utf8"));
     const globs = typeof mutate === "object" && mutate !== null && "mutate" in mutate && Array.isArray(mutate.mutate) ? mutate.mutate.map(String) : [];
+    const include = config.test?.coverage?.include ?? [];
     const exclude = config.test?.coverage?.exclude ?? [];
-    // The control: something is excluded, so that the comparison compares.
-    expect(exclude.length > 0 && globs.length > 0).toBe(true);
-    expect(scopeProblems(exclude, globs, register("proof-bypasses.txt"))).toStrictEqual([]);
+    // The control: something is included and excluded, so that the comparison compares.
+    expect(include.length > 0 && exclude.length > 0 && globs.length > 0).toBe(true);
+    expect(scopeProblems(include, exclude, globs, register("proof-bypasses.txt"))).toStrictEqual([]);
+  });
+
+  it("are listed when an entry names their file, mutators and reason, and a refused form never", () => {
+    const entries: readonly Entry[] = [{ file: "a.ts", mutators: "Regex", reason: "why" }];
+    expect([
+      listedIn({ file: "a.ts", line: 1, mutators: "Regex", reason: "why" }, entries),
+      listedIn({ file: "b.ts", line: 1, mutators: "Regex", reason: "why" }, entries),
+      listedIn({ file: "a.ts", line: 1, mutators: "StringLiteral", reason: "why" }, entries),
+      listedIn({ file: "a.ts", line: 1, mutators: "Regex", reason: "another" }, entries),
+      listedIn({ file: "a.ts", line: 1, mutators: undefined, reason: "why" }, [...entries, { file: "a.ts", mutators: "*", reason: "why" }]),
+      listedIn({ file: "a.ts", line: 1, mutators: "Regex", reason: "why" }, []),
+    ]).toStrictEqual([true, false, false, false, false, false]);
   });
 
   it("are read in the one form, its mutators and reason, and a line apart", () => {
@@ -116,12 +129,22 @@ describe("a register", () => {
 describe("the scope of the proofs", () => {
   it("refuses a file left out of one tool and not the other, one no bypass reviews, and a review nothing excludes", () => {
     const reviewed: Entry[] = [{ file: "src/a.ts", mutators: "*", reason: "an entry" }, { file: "src/gone.ts", mutators: "*", reason: "gone" }, { file: "src/c.ts", mutators: "StringLiteral", reason: "a comment's" }];
-    expect(scopeProblems(["src/a.ts", "src/b.ts"], ["src/**/*.ts", "!src/a.ts", "!src/d.ts"], reviewed)).toStrictEqual([
+    expect(scopeProblems(["src/**/*.ts"], ["src/a.ts", "src/b.ts"], ["src/**/*.ts", "!src/a.ts", "!src/d.ts"], reviewed)).toStrictEqual([
       "src/b.ts: excluded from the coverage but mutated",
       "src/d.ts: excluded from the mutants but measured",
       "src/b.ts: excluded with no reviewed bypass",
       "src/gone.ts: reviewed as excluded, but nothing excludes it",
     ]);
+  });
+
+  it("refuses a source the coverage measures and Stryker does not mutate, and one Stryker mutates and the coverage does not measure", () => {
+    // Each way a positive glob can differ: narrowed in Stryker, widened in Stryker, and a glob only one of them holds.
+    const ways: readonly (readonly [readonly string[], readonly string[], readonly string[]])[] = [
+      [["src/**/*.ts", "gates/**/*.ts"], ["src/lock/**/*.ts", "gates/**/*.ts"], ["src/**/*.ts: measured but not mutated", "src/lock/**/*.ts: mutated but not measured"]],
+      [["src/**/*.ts"], ["src/**/*.ts", "gates/**/*.ts"], ["gates/**/*.ts: mutated but not measured"]],
+      [["src/**/*.ts", "gates/**/*.ts"], ["src/**/*.ts"], ["gates/**/*.ts: measured but not mutated"]],
+    ];
+    expect(ways.map(([include, mutate]) => scopeProblems(include, [], mutate, []))).toStrictEqual(ways.map(([, , problems]) => problems));
   });
 });
 

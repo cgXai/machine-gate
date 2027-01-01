@@ -3,14 +3,14 @@
  * the floors, the priorities file and its urgent tier, and the list of prefixes heavy runs may start under.
  */
 
-import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MUTEX_MS } from "../src/lock/run.ts";
 import { foreign, logged, machine, queued, runs, START, waits, type Machine } from "./machine.ts";
 
 /** The waiting line's readings on a machine at rest, the memory floor at `floor`. */
-const rest = (floor: number): string => `free memory 50% of at least ${String(floor)}%, free disk 50.0 GiB of at least 12, load 1.0 of at most 15, lock held by: nobody`;
+const rest = (floor: number): string => `free memory 50% of at least ${String(floor)}%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 15, lock held by: nobody`;
 
 /** A fake machine under a settings file of the invented project's prefix and name, and the keys `lines` give for its directory. */
 function under(lines: (dir: string) => readonly string[]): { readonly fake: Machine; readonly dir: string } {
@@ -137,7 +137,7 @@ describe("a stale heartbeat", () => {
         writeFileSync(floor, "40\n");
       });
       expect(await runs(fake, ["--light", "x"])).toBe(0);
-      expect([given, fake.err, records(fake, "stale")]).toStrictEqual([given, waited ? [`kiln-gate: waiting, light (${rest(60)})`] : [], []]);
+      expect([given, fake.err, records(fake, "stale")]).toStrictEqual([given, waited ? [`kiln-gate: waiting, light (free memory under its floor, ${rest(60)})`] : [], []]);
     }
   });
 });
@@ -155,12 +155,87 @@ describe("the priorities file", () => {
   it("ranks a heavy run behind a later one charged higher, read again at every poll", async () => {
     const { fake, file } = ranked('{"/w/high": 80, "/w/low": 20}');
     fake.env["KILN_SESSION"] = "/w/low-2";
-    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1 }));
+    // Charged by its own run, as that run's settings read: 80.
+    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1, priority: 80 }));
     fake.steps.push(() => {
       writeFileSync(file, '{"/w/high": 80, "/w/low": 90}');
     });
     expect(await runs(fake, ["--heavy", "x"])).toBe(0);
     expect([fake.err, fake.sleeps.length, records(fake, "started").map((record) => record["session"])]).toStrictEqual([[`kiln-gate: waiting, heavy (1 queued ahead, ${rest(30)})`], 1, ["/w/low"]]);
+  });
+
+  it("charges another run's ticket as that run wrote it, never by this run's file, so that two runs never each rank the other first", async () => {
+    // This run's file would put the later run at 80; that run's own settings gave it 0, and its ticket says so.
+    const { fake } = ranked('{"/w/high": 80}');
+    fake.env["KILN_SESSION"] = "/w/low";
+    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1, priority: 0 }));
+    fake.steps.push(() => {
+      rmSync(join(fake.state, "queue", "high.json"));
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([fake.err, fake.sleeps.length]).toStrictEqual([[], 0]);
+  });
+
+  it("puts this run behind a later ticket its own run charged higher, though this run's file charges it at nothing", async () => {
+    const { fake } = ranked("{}");
+    fake.env["KILN_SESSION"] = "/w/low";
+    queued(fake, foreign("high", 700, "heavy", { session: "/w/high", enqueuedAt: START + 1, priority: 80 }));
+    fake.steps.push(() => {
+      rmSync(join(fake.state, "queue", "high.json"));
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect([fake.err, fake.sleeps.length]).toStrictEqual([[`kiln-gate: waiting, heavy (1 queued ahead, ${rest(30)})`], 1]);
+  });
+
+  it("counts an earlier ticket whose waiter ps cannot read, as a waiting one: a hung or refused ps changes no order", async () => {
+    const { fake } = ranked("{}");
+    queued(fake, foreign("first", 700, "heavy", { enqueuedAt: START - 1 }));
+    fake.unread.add(700);
+    fake.steps.push(() => {
+      rmSync(join(fake.state, "queue", "first.json"));
+    });
+    expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+    expect(fake.sleeps.length).toBe(1);
+  });
+
+  it("passes over an earlier ticket whose waiter is stopped, and waits behind it again once it runs", async () => {
+    for (const stopped of [true, false]) {
+      const { fake } = ranked("{}");
+      queued(fake, foreign("first", 700, "heavy", { enqueuedAt: START - 1 }));
+      if (stopped) {
+        fake.stopped.add(700);
+      }
+      fake.steps.push(() => {
+        rmSync(join(fake.state, "queue", "first.json"));
+      });
+      expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+      expect([stopped, fake.sleeps.length]).toStrictEqual([stopped, stopped ? 0 : 1]);
+    }
+  });
+
+  it("passes over an earlier ticket not ready, and marks its own not ready while it is outside its own bounds", async () => {
+    for (const ready of [false, undefined] as const) {
+      const { fake } = ranked("{}");
+      queued(fake, foreign("first", 700, "heavy", { enqueuedAt: START - 1, ...(ready === undefined ? {} : { ready }) }));
+      fake.steps.push(() => {
+        rmSync(join(fake.state, "queue", "first.json"));
+      });
+      expect(await runs(fake, ["--heavy", "x"])).toBe(0);
+      expect([ready, fake.sleeps.length]).toStrictEqual([ready, ready === false ? 0 : 1]);
+    }
+    // Its own ticket, while its load is over its ceiling, then once it is under it.
+    const { fake: own } = ranked("{}");
+    own.readings.load = "99.0";
+    const written: unknown[] = [];
+    own.steps.push(() => {
+      written.push(...readdirSync(join(own.state, "queue")).map((name): unknown => {
+        const parsed: unknown = JSON.parse(readFileSync(join(own.state, "queue", name), "utf8"));
+        return Reflect.get(Object(parsed), "ready");
+      }));
+      own.readings.load = "1.0";
+    });
+    expect(await runs(own, ["--heavy", "x"])).toBe(0);
+    expect(written).toStrictEqual([false]);
   });
 
   it("says a malformed file once, naming its line, and ranks every run alike: the earlier goes first", async () => {

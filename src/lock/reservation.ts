@@ -16,7 +16,7 @@ import { usageError } from "./words.ts";
 
 /**
  * The longest reservation, in seconds: 4 hours. Our choice, because a campaign of measures longer than that holds every
- * other run of the machine for most of a working day; a longer one is reserved again.
+ * light and heavy run of the machine for most of a working day; a longer one is reserved again.
  */
 export const MAX_RESERVATION_S = 4 * 3600;
 

@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { section } from "../gates/sections.ts";
 import { refusalsList } from "../src/lock/disturbers.ts";
+import { exitsSection } from "../src/lock/exits.ts";
+import { rulesTable } from "../src/lock/rules.ts";
 import { run, settingsOf, settingUsage, type RunIo } from "../src/lock/run.ts";
 import { DEFAULT_PREFIX, defaults, KEYS, loadSettings, merged, namesOf, parseSettings, schemaTable, SETTINGS_VARIABLE, passwdHome, userSettings, variable, VARIABLES, variablesTable, type Settings } from "../src/lock/settings.ts";
 import { events, LIST_ARGS, logged, machine, realDir, runs, SHARES_ARGS, shut, START, waits } from "./machine.ts";
@@ -26,7 +28,7 @@ function refused(line: number, why: string): string {
 
 /** The range a process name's setting says, written out here so that the code's range is checked, never read back. */
 const NAME_RANGE =
-  "a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>)";
+  "a process name as ps prints it, never a control character; nor blanks around the name; nor a slash, where a name is a basename; nor a character ps does not print as is, outside printable ASCII; nor a process the guard itself starts at each reading; nor a process the lock itself runs while a measure waits (its Node and launcher, the waiting runs' readings, a reservation's keeper); nor a blank then #, which starts no comment after a name; nor an idle mark, which this file does not read: a mode of the settings tolerates an app (tolerate = <name>)";
 
 describe("the settings file's parser", () => {
   it("gives the defaults for an empty file, or one of blank lines and comments, a CRLF file's included", () => {
@@ -147,6 +149,9 @@ describe("the settings file's parser", () => {
       ["[[mode away]\n", refused(1, "not a [mode <name>] or [rules] line: '[[mode away]'")],
       ["[x [mode away]\n", refused(1, "not a [mode <name>] or [rules] line: '[x [mode away]'")],
       ["[mode Away]\n", refused(1, "mode name: 'Away' is not a name of lowercase letters, digits and hyphens, starting with a letter, 40 characters at most")],
+      // `base` is the word `--mode show` prints when no mode applies: a mode named so would read as the base settings.
+      ["[mode base]\n", refused(1, "mode name: 'base' is reserved for the base settings, the word --mode show prints when no mode applies")],
+      ["[mode based]\n[mode base-2]\n[mode abase]\n", undefined],
       ["[mode away]\n[mode quiet]\n\n[mode away]\n", refused(4, "mode away given twice, first on line 1")],
       ["[mode away]\nlight_slots = 1\nlight_slots = 2\n", refused(3, "light_slots given twice in mode away, first on line 2")],
       ["light_slots = 1\n[mode away]\nlight_slots = 2\n[mode quiet]\nlight_slots = 3\n", undefined],
@@ -488,7 +493,7 @@ describe("a run under a settings file", () => {
     expect([given["TESTGATE_HELD"], given["TESTGATE_GPU"], given["KILN_HELD"], fake.sleeps]).toStrictEqual([`${lock} 100`, `${lock}.gpu 100`, "kept", [1000]]);
     const started = logged({ ...fake, state: `${lock}.state` }).find((record) => record["event"] === "started");
     expect([started?.["runClass"], started?.["session"], started?.["place"]]).toStrictEqual(["light", "named", `${lock}.light.1`]);
-    expect(fake.err[0]).toBe("machine-gate: waiting, light on the GPU (free memory 50% of at least 40%, free disk 50.0 GiB of at least 12, load 1.0 of at most 0.5, lock held by: nobody, GPU held by: nobody)");
+    expect(fake.err[0]).toBe("machine-gate: waiting, light on the GPU (load over its ceiling, free memory 50% of at least 40%, free disk 50.00 GiB of at least 12 GiB, load 1.0 of at most 0.5, lock held by: nobody, GPU held by: nobody)");
   });
 });
 
@@ -513,6 +518,32 @@ describe("the settings' documented schema", () => {
 
   it("lists in the README every refusal of the disturbers file, written from the one reason table", () => {
     expect(between(README, "disturbers-refusals")).toBe(refusalsList());
+  });
+
+  it("states in the README the comment rule the parser keeps: a # after a value is part of it", () => {
+    const value = parsed("disturbers_file = d # x\n");
+    const text = readFileSync(README, "utf8").replace(/\n */gu, " ");
+    const said = "a `#` starts a comment only as the first character of a line other than a blank: after a value it is part of the value, so that `disturbers_file = d # x` names the file `d # x`";
+    expect([typeof value === "string" ? value : value.disturbersFile, text.includes(said)]).toStrictEqual(["/s/d # x", true]);
+    // The control: the opposite rule is not in the README, so that the search above can fail.
+    expect(text.includes(said.replace("it is part of the value", "it starts a comment"))).toBe(false);
+  });
+
+  it("gives in the README the one line --mode show prints, its first word the active mode or base, which no mode may be named", () => {
+    const text = readFileSync(README, "utf8").replace(/\n */gu, " ");
+    const said = "`--mode show` prints one line for a script to read, `<mode> (<how>)`: the active mode, or `base` when no mode applies (so no mode may be named `base`), then what chose it";
+    expect([text.includes(said), text.includes("prints the mode alone")]).toStrictEqual([true, false]);
+  });
+
+  it("writes the exit codes from the code's one table, a command's own 2 said to read as a refusal does", () => {
+    expect([between(README, "exit-codes"), exitsSection().includes("or the command's own 2")]).toStrictEqual([exitsSection(), true]);
+  });
+
+  it("writes every block the README takes from the code with no tag outside code, which a page would drop", () => {
+    // Code spans removed, what is left is what a page renders as text: a < opening a word is a tag it drops.
+    const prose = (block: string): string => block.replaceAll(/`[^`\n]*`/gu, "");
+    const tags = [refusalsList(), schemaTable(), variablesTable(), rulesTable(), exitsSection()].flatMap((block) => prose(block).match(/<[a-z/][^>]*>/giu) ?? []);
+    expect(tags).toStrictEqual([]);
   });
 
   it("gives each key its type, default, range and example, and each variable what it sets", () => {
@@ -675,8 +706,8 @@ describe("an invented project's settings file", () => {
     const why = `error: orchard-gate: the store ${state} cannot be used: ${state} is writable by others`;
     expect(await mode(fake, "set", "night")).toBe(2);
     expect(await runs(fake, ["--light", "x"])).toBe(2);
-    // Each hint names the command as it was run: the mode as `orchard-gate`, the run as the fake's `kiln-gate.sh`.
-    expect([existsSync(join(state, "mode")), fake.err]).toStrictEqual([false, [`${why}; no mode set (see: orchard-gate --help)`, `${why}; the command was not run (see: kiln-gate.sh --help)`]]);
+    // A refusal of the store, so no usage hint, from the mode as from the run.
+    expect([existsSync(join(state, "mode")), fake.err]).toStrictEqual([false, [`${why}; no mode set`, `${why}; the command was not run`]]);
     // The control: the same store made this user's alone again takes both.
     chmodSync(state, 0o700);
     expect([await mode(fake, "set", "night"), readFileSync(join(state, "mode"), "utf8")]).toStrictEqual([0, "night\n"]);
@@ -818,7 +849,7 @@ describe("an invented project's settings file", () => {
       rmSync(join(state, "mode"));
     });
     expect(await runs(fake, ["--light", "x"])).toBe(0);
-    expect([fake.sleeps, fake.err]).toStrictEqual([[750], ["orchard-gate: waiting, light (free memory 50% of at least 60%, free disk 50.0 GiB of at least 3.5, load 1.0 of at most 9, lock held by: nobody)"]]);
+    expect([fake.sleeps, fake.err]).toStrictEqual([[750], ["orchard-gate: waiting, light (free memory under its floor, free memory 50% of at least 60%, free disk 50.00 GiB of at least 3.5 GiB, load 1.0 of at most 9, lock held by: nobody)"]]);
   });
 
   it("says once that its mode file names a mode it does not define, and runs under the base", async () => {
@@ -1165,14 +1196,14 @@ describe("the policy's keys", () => {
 
 /**
  * A shared machine's real settings file as one installation runs it (2026-12-25), its project's word replaced by
- * `foundry` and its apps' names by invented ones, every other character kept: a file written for the private lock this
- * package came from, which this package must read to the same values.
+ * `foundry`, its apps' names by invented ones and its opening comment by a generic one, every other character kept: a
+ * file written by hand for that machine, which this package must read to the same values.
  */
 const FOUNDRY_SETTINGS = [
-  "# The private lock's settings (src/lock/settings.ts reads them): the prefix of its environment variables, its",
-  "# thresholds, and the paths it read from its variables' defaults and /tmp files before it read a settings file,",
-  "# so that every session's environment and every file path works unchanged. A path is absolute, starts ~/, or is",
-  "# relative to this file's directory.",
+  "# A lock's settings (src/lock/settings.ts reads them): the prefix of its environment variables, its thresholds,",
+  "# and the paths of its files, so that every session's environment and every file path works unchanged. A path",
+  "# is absolute, starts ~/, or is relative to this file's directory.",
+  "#",
   "prefix = FOUNDRY_RUN_",
   "name = foundry-run",
   "lock = /tmp/foundry-run.lock",

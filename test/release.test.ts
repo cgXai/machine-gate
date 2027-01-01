@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PACK_COMMAND } from "../gates/pack.ts";
 import { section } from "../gates/sections.ts";
+import { SURVIVORS_COMMAND } from "../gates/survivors.ts";
 import { meaningful } from "../gates/workflows.ts";
 
 /** The meaningful lines of the workflow at `path` (`meaningful`: no comment, so a commented check is not read as one). */
@@ -58,11 +59,12 @@ describe("the release workflow", () => {
     expect([checks.every((line) => line > 0), checks.every((line) => line < BUILD.indexOf("      - run: pnpm test")), BUILD.includes("          fetch-depth: 0")]).toStrictEqual([true, true, true]);
   });
 
-  it("runs the mutation tests, which fail on any surviving mutant, after the tests and before it packs", () => {
+  it("runs the mutation tests, then the register gate on their report, after the tests and before it packs", () => {
     const tests = BUILD.indexOf("      - run: pnpm test");
     const mutants = BUILD.indexOf("      - run: pnpm mutants");
+    const gate = BUILD.indexOf(`        run: ${SURVIVORS_COMMAND} mutants-survived.txt reports/mutation/mutation.json`);
     const packed = BUILD.indexOf("      - name: The packed package holds exactly its files, and runs, its built entry through its launcher");
-    expect([tests > 0, mutants > tests, packed > mutants]).toStrictEqual([true, true, true]);
+    expect([tests > 0, mutants > tests, gate > mutants, packed > gate]).toStrictEqual([true, true, true, true]);
   });
 
   it("holds no npm token: trusted publishing alone; the one token is the workflow's own, read-only, in the build", () => {
@@ -145,7 +147,8 @@ describe("the mutation tests' bar", () => {
     const version = typeof manifest === "object" && manifest !== null && "version" in manifest ? manifest.version : undefined;
     const thresholds = typeof stryker === "object" && stryker !== null && "thresholds" in stryker ? stryker.thresholds : undefined;
     const bar = typeof thresholds === "object" && thresholds !== null && "break" in thresholds ? thresholds.break : undefined;
-    // The owner's decision for 0.1.0-alpha.1 alone (2026-12-25): survivors listed as a known limit, the job reporting them.
+    // The owner's decision for 0.1.0-alpha.1 alone (2026-12-25), kept for 0.1.0-alpha.2: survivors listed as a known limit,
+    // the job reporting them.
     expect([version, bar]).toStrictEqual(typeof version === "string" && version.startsWith("0.1.0-") ? [version, 0] : [version, 100]);
   });
 });

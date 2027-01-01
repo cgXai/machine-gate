@@ -31,9 +31,13 @@ export function ceilingOf(value: string): Ceiling {
   return value === NO_CEILING ? NO_CEILING : hundredthsOf(value);
 }
 
-/** A setting's file text as it is read: every space, tab and newline removed, so that `echo 30 > file` reads as 30. */
-export function squeezed(text: string | undefined): string {
-  return (text ?? "").replace(/[ \n\t]/gu, "");
+/**
+ * A setting's value as it is read, from the settings file's `key = value` line and from a setting's file alike: its
+ * text trimmed at its ends only (`trim`: blanks, newlines and a CRLF's carriage return), so that `echo 30 > file` reads
+ * as 30, while a blank or a newline inside it (`8\n12\n`, `3 0`) keeps it from reading as any value.
+ */
+export function settingValue(text: string | undefined): string {
+  return (text ?? "").trim();
 }
 
 /**
@@ -69,9 +73,15 @@ export function freeDiskKiB(output: string | undefined): number | undefined {
   return found === undefined ? undefined : Number(found);
 }
 
-/** KiB said in GiB rounded down to a tenth, so that a disk under its floor never reads as at it. */
+/**
+ * KiB said in GiB rounded down to a hundredth, the precision its floor is given in, from the integer's hundredths (exact
+ * for any count under 2^53 / 100 KiB), so that a disk under its floor never reads as at it, nor one at
+ * or over its floor as under it.
+ */
 export function diskShown(kib: number): string {
-  return (Math.floor(kib / 104_857.6) / 10).toFixed(1);
+  const counted = Math.floor((kib * 100) / 1_048_576);
+  const fraction = counted % 100;
+  return `${String((counted - fraction) / 100)}.${String(fraction).padStart(2, "0")}`;
 }
 
 /** One setting read from a file, a default behind it, and what it says when the file holds no value. */
@@ -82,7 +92,10 @@ export interface Setting<T> {
   readonly said: string | undefined;
 }
 
-/** A setting's reader: it remembers the last ignored text, so that one is said once, not each poll. */
+/**
+ * A setting's reader, given its file's text (`undefined`: the file is absent) and the fallback. It remembers the value
+ * its file last gave, kept while the file is empty, and the last ignored text, so that one is said once, not each poll.
+ */
 export type Reader<T> = (text: string | undefined, fallback: T) => Setting<T>;
 
 /** How much of a setting's file text an ignored value shows, in characters: our choice, a number and its neighbours. */
@@ -93,21 +106,40 @@ export const PATH_SHOWN = 300;
 
 /**
  * A reader for a file `path` whose value matches `valid`, given as `parsed` makes it, said `no <kind>` otherwise under
- * the settings' name `tool`, the text and the path escaped and cut (`GIVEN_SHOWN`, `PATH_SHOWN`).
+ * the settings' name `tool`, the text and the path escaped and cut (`GIVEN_SHOWN`, `PATH_SHOWN`). Each case, so that a
+ * bound is never loosened in silence:
+ * - a value: taken, and a text that is no value is said again the next time it comes;
+ * - an empty file (nothing left once trimmed), which a writer that truncates then writes leaves for a moment: the value
+ *   in force kept, the file's last value, else the fallback, in silence;
+ * - an absent file: the fallback, said once when the file gave the value in force, nothing said of a file absent from
+ *   the start or after a text that is no value, whose own line already said that the fallback applies;
+ * - a text that is no value: the fallback, said once until another text comes.
  */
 function reader<T>(tool: string, path: string, valid: (value: string) => boolean, parsed: (value: string) => T, kind: string): Reader<T> {
   let ignored: string | undefined;
+  /** The value the file gave last, while it is in force: `undefined` once the fallback is. */
+  let last: { readonly value: T } | undefined;
+  // The file's text and its path are another program's: escaped and cut, so that the line stays one line.
+  const shown = escaped(path, PATH_SHOWN);
   return (text, fallback) => {
-    const given = squeezed(text);
+    if (text === undefined) {
+      const gone = last !== undefined;
+      last = undefined;
+      return { value: fallback, said: gone ? `${tool}: ${shown} is gone: the settings' value applies` : undefined };
+    }
+    const given = settingValue(text);
+    if (given === "") {
+      return { value: last === undefined ? fallback : last.value, said: undefined };
+    }
     if (valid(given)) {
-      return { value: parsed(given), said: undefined };
+      ignored = undefined;
+      last = { value: parsed(given) };
+      return { value: last.value, said: undefined };
     }
-    const fresh = given !== "" && given !== ignored;
-    if (fresh) {
-      ignored = given;
-    }
-    // The file's text and its path are another program's: escaped and cut, so that the line stays one line.
-    return { value: fallback, said: fresh ? `${tool}: ${escaped(path, PATH_SHOWN)} holds no ${kind} (${escaped(given, GIVEN_SHOWN)}): ignored` : undefined };
+    last = undefined;
+    const fresh = given !== ignored;
+    ignored = given;
+    return { value: fallback, said: fresh ? `${tool}: ${shown} holds no ${kind} (${escaped(given, GIVEN_SHOWN)}): ignored` : undefined };
   };
 }
 

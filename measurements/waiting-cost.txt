@@ -1,0 +1,13 @@
+# The CPU the waiting runs of the lock cost while a measure holds the machine: 2027-01-01, one Mac (macOS, 10 cores) at
+# rest, the built package's entry (dist/cli/bin.js) at the parent of the commit that adds this file, Node 22.
+# Each row: one measure holds a scratch lock for the window while that many runs wait behind it (A: the user and system
+# seconds of the waiting runs, reaped children included); then the same runs, one after another, with nothing to wait
+# for (B: their own start and end). The share of one core is (A - B) / window; one run per count.
+# Campaign 1 is the earlier one: an application started after its last window had closed, during its last B.
+# Columns, tab-separated: campaign, waiting runs, A seconds, B seconds, window seconds.
+1	5	3.96	0.25	120
+1	10	16.96	0.52	120
+1	20	47.76	1.05	120
+2	5	4.20	0.25	120
+2	10	12.58	0.51	120
+2	20	53.22	1.08	120

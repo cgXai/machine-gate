@@ -8,6 +8,7 @@
 
 import type { SpawnOptions } from "node:child_process";
 import type { EventEmitter } from "node:events";
+import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { escaped, wordsOf } from "../escaped.ts";
 import { CAUSE_SHOWN, lastResort } from "./fatal.ts";
@@ -18,11 +19,34 @@ import { PAUSE_ROOM_MS } from "../lock/places.ts";
 import { KEYS, loadSettings, passwdHome } from "../lock/settings.ts";
 import { sleepOrWake, type After } from "../lock/sleep.ts";
 
+/**
+ * The version a package manifest's text `text` holds: its `version`, a string.
+ * @throws {Error} when the text is no JSON object holding a string `version`, naming what it found.
+ */
+export function manifestVersion(text: string): string {
+  const manifest: unknown = JSON.parse(text);
+  const version: unknown = typeof manifest === "object" && manifest !== null && "version" in manifest ? manifest.version : undefined;
+  if (typeof version !== "string") {
+    throw new Error(`the package's manifest holds no version string (found: ${escaped(String(version), 80)})`);
+  }
+  return version;
+}
+
 /** The signals a run answers, each ending it as 128 plus its number. */
 export const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-/** A reservation's keeper's entry (`keeper.ts`), run by this process's own Node, detached (`keep`). */
-export const KEEPER = fileURLToPath(new URL("keeper.ts", import.meta.url));
+/**
+ * The signals passed on to a command while it runs: `TERM` and `HUP`, which a timeout, `kill` or a CI's cancel send to
+ * one pid. Never `INT`: Ctrl-C in a terminal already signals the whole foreground job, the command included, and a
+ * second copy reads to many tools as a second Ctrl-C, a forced stop.
+ */
+export const PASSED_ON: readonly (typeof SIGNALS)[number][] = ["SIGTERM", "SIGHUP"];
+
+/**
+ * A reservation's keeper's entry, beside this module and of its own kind (`keeper.ts` from the sources, `keeper.js`
+ * from the built package, which ships no `.ts`), run by this process's own Node, detached (`keep`).
+ */
+export const KEEPER = fileURLToPath(new URL(`keeper${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
 
 /**
  * The keeper's whole environment: only the system's directories on its PATH and the C locale, so that nothing of the
@@ -44,6 +68,8 @@ export interface Spawned {
   once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
   /** Lets the entry exit without waiting for it. */
   unref(): unknown;
+  /** Sends it `signal`. */
+  kill(signal: NodeJS.Signals): unknown;
 }
 
 /** A stream the entry writes to: standard output or error. */
@@ -66,6 +92,8 @@ export interface Process {
   readonly userInfo: () => { readonly homedir: string };
   /** The platform, as Node names it. */
   readonly platform: string;
+  /** The package's version (`manifestVersion` of its manifest), read only when asked; it throws when it cannot be read. */
+  readonly version: () => string;
   /** The Node program this process runs in, which runs the keeper too. */
   readonly execPath: string;
   /** The host's name. */
@@ -143,6 +171,8 @@ function closedPipe(error: unknown): boolean {
  */
 export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onStart: () => void, name: () => string): RunIo {
   const signalled = (signal: NodeJS.Signals): number => 128 + proc.signalNumber(signal);
+  /** The command while it runs, which `PASSED_ON` signals reach; none before its start or after its end. */
+  let running: Spawned | undefined;
   return {
     env,
     racePauseMs,
@@ -150,6 +180,7 @@ export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onSt
     uid: proc.uid,
     home: passwdHome(proc.userInfo),
     platform: proc.platform,
+    version: proc.version,
     host: proc.host,
     cwd: proc.cwd,
     now: proc.now,
@@ -173,13 +204,16 @@ export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onSt
         return { pid: undefined, ended: Promise.resolve(refused.code) };
       }
       onStart();
+      running = child;
       const ended = new Promise<number>((done) => {
         child.once("error", (error) => {
+          running = undefined;
           const refused = startRefusal(tool, command, error);
           proc.stderr.write(`${refused.line}\n`);
           done(refused.code);
         });
         child.once("exit", (code, signal) => {
+          running = undefined;
           done(signal === null ? (code ?? 1) : signalled(signal));
         });
       });
@@ -188,6 +222,9 @@ export function ioOf(proc: Process, env: RunIo["env"], racePauseMs: number, onSt
     onSignal: (handler) => {
       for (const signal of SIGNALS) {
         proc.on(signal, () => {
+          if (PASSED_ON.includes(signal)) {
+            running?.kill(signal);
+          }
           handler(signalled(signal));
         });
       }
