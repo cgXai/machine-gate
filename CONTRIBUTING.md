@@ -12,7 +12,8 @@ and after `pnpm mutants` the register gate `gates/survivors.ts`, whose command `
 mutant is killed by the tests, times out or is refused by the compiler; one no test can kill is disabled by a
 `// Stryker disable next-line <Mutator>: <reason>` comment on the line before it, listed with its reason in
 `mutants-equivalent.txt` (or, as a reviewed bypass, in `proof-bypasses.txt`), which Stryker reports as ignored; and for
-0.1.0-alpha.1 alone, a mutant that survived or that no test reaches is listed in `mutants-survived.txt` (below). A
+0.1.0-alpha.1 and 0.1.0-alpha.2 alone, a mutant that survived or that no test reaches is listed in
+`mutants-survived.txt` (below). A
 mutant whose run crashed or did not end, and an ignored one with no such listed comment, fails the gate whatever the
 register says. A mutant that times out (Stryker's default time limit, not derived for this package) counts as
 detected: it is not listed in `mutants-survived.txt`, and which mutants time out is not compared between runs, so a
@@ -49,12 +50,12 @@ release (review only).
   `release`, and nothing else.
 <!-- release:end -->
 
-## The mutation tests' bar for 0.1.0-alpha.1
+## The mutation tests' bar for 0.1.0-alpha.1 and 0.1.0-alpha.2
 
-For this pre-release alone, `thresholds.break` in `stryker.config.json` is 0: the mutation job of CI and of the release
-reports the mutants left alive without failing. The last full run (2026-12-31, on macOS, four workers, with the type
-checker) left 9 mutants alive and 0 no test reaches, each listed in `mutants-survived.txt`, as many times as the run has it;
-after each mutation run, `gates/survivors.ts` fails the job when that list differs from the mutants the run left alive,
-one it does not list or one it lists that the run detected; a mutant whose run crashed or did not end, or one ignored
-with no listed disable comment on the line before it, fails it too. Each is to be killed by a test or listed as equivalent with
-its reason before 0.1.0. A test ties the bar to the version, so that 0.1.0 runs at 100.
+For these two pre-releases alone, `thresholds.break` in `stryker.config.json` is 0: the mutation job of CI and of the
+release reports the mutants left alive without failing. The last full run (2026-12-31, on macOS, four workers, with the
+type checker) left 9 mutants alive and 0 no test reaches, each listed in `mutants-survived.txt`, as many times as the
+run has it; after each mutation run, `gates/survivors.ts` fails the job when that list differs from the mutants the run
+left alive, one it does not list or one it lists that the run detected; a mutant whose run crashed or did not end, or
+one ignored with no listed disable comment on the line before it, fails it too. Each is to be killed by a test or listed
+as equivalent with its reason before 0.1.0. A test ties the bar to the version, so that 0.1.0 runs at 100.

@@ -1,8 +1,8 @@
 # The checks of every push and pull request: types, lint, tests at 100% coverage, the build, and the packed package,
 # which must hold exactly its files (gates/pack.ts: nothing missing, nothing more), run as a user installs it (its built
-# entry, through its launcher, which fails if a file it loads is not packed), on macOS, the one system machine-gate
-# runs on today (on any other its entry refuses to start; a Linux job comes with the Linux readers); and the mutation
-# tests on macOS, which report the mutants left alive without failing for 0.1.0-alpha.1 alone, and fail when
+# entry, through its launcher, which fails if a file it loads is not packed), on macOS, the one system machine-gate runs
+# on today (on any other its entry refuses to start; a Linux job comes with the Linux readers); and the mutation tests
+# on macOS, which report the mutants left alive without failing for 0.1.0-alpha.1 and 0.1.0-alpha.2 alone, and fail when
 # mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any
 # surviving mutant.
 name: ci

@@ -147,7 +147,8 @@ describe("the mutation tests' bar", () => {
     const version = typeof manifest === "object" && manifest !== null && "version" in manifest ? manifest.version : undefined;
     const thresholds = typeof stryker === "object" && stryker !== null && "thresholds" in stryker ? stryker.thresholds : undefined;
     const bar = typeof thresholds === "object" && thresholds !== null && "break" in thresholds ? thresholds.break : undefined;
-    // The owner's decision for 0.1.0-alpha.1 alone (2026-12-25): survivors listed as a known limit, the job reporting them.
+    // The owner's decision for 0.1.0-alpha.1 alone (2026-12-25), kept for 0.1.0-alpha.2: survivors listed as a known limit,
+    // the job reporting them.
     expect([version, bar]).toStrictEqual(typeof version === "string" && version.startsWith("0.1.0-") ? [version, 0] : [version, 100]);
   });
 });

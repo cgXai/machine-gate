@@ -175,8 +175,8 @@ describe("the workflows", () => {
     expect(header.includes("on macOS, the one system machine-gate runs on today (on any other its entry refuses to start; a Linux job comes with the Linux readers)")).toBe(true);
   });
 
-  it("say in each header what the mutation job holds for 0.1.0-alpha.1: survivors reported, each listed, the list held to the run", () => {
-    const said = "report the mutants left alive without failing for 0.1.0-alpha.1 alone, and fail when mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any surviving mutant";
+  it("say in each header what the mutation job holds for 0.1.0-alpha.1 and 0.1.0-alpha.2: survivors reported, each listed, the list held to the run", () => {
+    const said = "report the mutants left alive without failing for 0.1.0-alpha.1 and 0.1.0-alpha.2 alone, and fail when mutants-survived.txt does not list exactly those the run left alive (gates/survivors.ts); from 0.1.0 they fail on any surviving mutant";
     const header = (name: string): string => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8").split("\n").filter((line) => line.startsWith("#")).map((line) => line.replace(/^# ?/u, "")).join(" ");
     expect([header("ci.yml").includes(said), header("release.yml").includes(said), `${header("ci.yml")} ${header("release.yml")}`.includes("which fail on any surviving mutant")]).toStrictEqual([true, true, false]);
   });

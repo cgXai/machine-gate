@@ -21,6 +21,9 @@ changes; that rule is held by review, not by a check.
 
 ### Changed
 
+- The mutation tests' bar of 0.1.0-alpha.1 is kept for 0.1.0-alpha.2: the job reports the mutants left alive without
+  failing, and `gates/survivors.ts` fails it when `mutants-survived.txt` does not list exactly those the run left alive.
+  The register lists 9, against 10 for 0.1.0-alpha.1; from 0.1.0 the job fails on any surviving mutant.
 - A started command is passed `TERM` and `HUP` sent to `machine-gate`, and ends by them with its own code, where
   `machine-gate` passed no signal on and waited for the command to end; `INT` is still not passed on.
 - `machine-gate --help` says where the settings are read, the exit codes, and that the README holds every setting,

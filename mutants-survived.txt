@@ -1,7 +1,7 @@
-# The mutants the last full mutation run left alive (2026-12-31, on macOS, four workers, with the type checker), one per line:
-# <file>:<line>:<column> <status> <mutator>, as many times as the run has each. A known limit of 0.1.0-alpha.1, held by
-# gates/survivors.ts after each mutation run; each is killed by a test or listed as equivalent before 0.1.0. Each group
-# says why it is left alive.
+# The mutants the last full mutation run left alive (2026-12-31, on macOS, four workers, with the type checker), one per
+# line: <file>:<line>:<column> <status> <mutator>, as many times as the run has each. A known limit of 0.1.0-alpha.1 and
+# 0.1.0-alpha.2, held by gates/survivors.ts after each mutation run; each is killed by a test or listed as equivalent
+# before 0.1.0. Each group says why it is left alive.
 #
 # Reachable only when another process removes or changes a file between two calls of one synchronous step, which no
 # seam of the tests can stage yet.
