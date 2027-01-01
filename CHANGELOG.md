@@ -52,6 +52,9 @@ changes; that rule is held by review, not by a check.
 
 ### Fixed
 
+- The README states what the runs that wait during a measure cost as measured: about as the square of the queue, 3.3%
+  of one core for 5 waiting runs, 10% for 10 and 43% for 20 (the repository's `measurements/waiting-cost.txt`), where
+  it said about 1.2% of one core for ten.
 - A waiting run stopped by Ctrl-Z or a `SIGSTOP` no longer holds back every later run of its class, nor, as a
   measure, every light and heavy run: it is passed over while `ps` reads it as stopped, and takes its turn again
   once it runs. A measure that holds its place keeps the light runs out whatever its state. A run outside its own

@@ -90,8 +90,12 @@ What this pre-alpha does not do yet, each planned for 0.1.0 unless it says other
 - **macOS only.** Linux readers are planned for 0.2.0: memory, load and disk, and the largest pid a process can have
   (macOS's 99999, `PID_MOST`; Linux's, below `pid_max`, at most 4194303).
 - **Waiting runs keep polling during a measure.** While a measure holds the machine, every waiting run still reads the
-  machine and the start time of each other waiting run at each poll (5 seconds by default): about 1.2% of one core for
-  ten waiting runs, measured on 2026-12-25 on macOS. They are to go quiet while a measure waits or runs.
+  machine and the start time of each other waiting run at each poll (5 seconds by default), so their cost grows about
+  as the square of the queue: 3.3% of one core for 5 waiting runs, 10% for 10 and 43% for 20, measured on 2027-01-01 on
+  one Mac at rest with the built package's entry (the repository's `measurements/waiting-cost.txt`: the user and system
+  time of the waiting runs over a two-minute measure, less the time the same runs take with nothing to wait for; one
+  run per count, no confidence interval, and an earlier campaign the same day differed by -27% to +12%). They are to go
+  quiet while a measure waits or runs.
 - **The lock's own cost grows with the queue.** At each poll, every waiting run reads the machine, then the start
   time of every other waiting run, one `/bin/ps` each, to tell a live waiter from a gone one (a light or heavy run also
   reads so each entry of the waiting room): n waiting runs start about n × n of these readings between them at each
