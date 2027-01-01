@@ -213,6 +213,14 @@ describe("the changelog's record of a release", () => {
       `- The changelog of 0.1.0-alpha.1 lists as shipped a pid bound on Linux, above ${linux}: that version runs on macOS only, where a ticket naming a pid above ${String(pidMost("darwin"))} is left out, and the Linux bound comes with the Linux readers planned for 0.2.0.`,
     )]).toStrictEqual([true, true]);
   });
+
+  it("corrects under Unreleased the date the 0.1.0-alpha.1 section carries, which that section, released, keeps", () => {
+    // 2026-12-30 is a fact of the release, written as a literal: the day the tag v0.1.0-alpha.1 was made and the
+    // package published. That a later section's date matches its tag is held by review until 0.1.0.
+    expect([TEXT.includes("\n## [0.1.0-alpha.1] - 2026-12-26\n"), under("## [Unreleased]").includes(
+      "- The changelog dates 0.1.0-alpha.1 2026-12-26, the day its section was written: that version was tagged and published on 2026-12-30.",
+    )]).toStrictEqual([true, true]);
+  });
 });
 
 describe("the contributing guide's Development section", () => {

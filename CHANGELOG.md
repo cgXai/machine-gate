@@ -105,6 +105,8 @@ changes; that rule is held by review, not by a check.
 - The changelog of 0.1.0-alpha.1 lists as shipped a pid bound on Linux, above 4194303: that version runs on macOS only,
   where a ticket naming a pid above 99999 is left out, and the Linux bound comes with the Linux readers planned for
   0.2.0.
+- The changelog dates 0.1.0-alpha.1 2026-12-26, the day its section was written: that version was tagged and
+  published on 2026-12-30.
 - The README shows the `<name>` of the idle-mark refusal and of `calm_process`'s range, which a page dropped as an
   unknown tag: the blocks it takes from the code write `<`, `>` and `&` as entities outside code spans.
 - A floor's or the ceiling's file (`memory_floor_file`, `load_ceiling_file`, `disk_floor_file`, `light_slots_file`)
